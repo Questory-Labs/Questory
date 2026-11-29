@@ -8,6 +8,10 @@ const enqueueTrack = vi.fn();
 const submit = vi.fn();
 const clear = vi.fn();
 const findByTokenHash = vi.fn();
+const forwarder = {
+  enqueue: vi.fn().mockResolvedValue(0),
+  nowPlaying: vi.fn().mockResolvedValue(undefined),
+};
 
 function makeService() {
   return new ListenBrainzService(
@@ -16,6 +20,7 @@ function makeService() {
     { enqueueTrack } as never,
     { submit, clear } as never,
     { findByTokenHash } as never,
+    forwarder as never,
   );
 }
 
@@ -43,6 +48,8 @@ describe("ListenBrainzService", () => {
     }
     upsertListen.mockResolvedValue({ track: { id: "t1" } });
     enqueueTrack.mockResolvedValue(undefined);
+    forwarder.enqueue.mockReset().mockResolvedValue(0);
+    forwarder.nowPlaying.mockReset().mockResolvedValue(undefined);
     service = makeService();
   });
 
@@ -159,6 +166,57 @@ describe("ListenBrainzService", () => {
         service.submitListens("u1", { payload: [item()] }),
       ).rejects.toThrow("db down");
       expect(clear).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("forwarding", () => {
+    it("forwards only newly created listens", async () => {
+      upsertListen
+        .mockImplementationOnce(async (_u: string, meta: object) => ({
+          created: true,
+          listen: { id: "l1" },
+          track: { id: "t1" },
+          meta,
+        }))
+        .mockResolvedValueOnce({ created: false, listen: { id: "l2" }, track: { id: "t2" } });
+      await service.submitListens("u1", {
+        listen_type: "import",
+        payload: [item(), item({ track_name: "Dup" })],
+      });
+      expect(forwarder.enqueue).toHaveBeenCalledTimes(1);
+      const [userId, items] = forwarder.enqueue.mock.calls[0];
+      expect(userId).toBe("u1");
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ listenId: "l1", meta: { trackName: "Track" } });
+    });
+
+    it("forwards the corrected names stored by upsertListen", async () => {
+      upsertListen.mockImplementationOnce(async (_u: string, meta: object) => ({
+        created: true,
+        listen: { id: "l1" },
+        track: { id: "t1" },
+        meta: { ...meta, artistName: "Beyoncé" },
+      }));
+      await service.submitListens("u1", { listen_type: "single", payload: [item()] });
+      const [, items] = forwarder.enqueue.mock.calls[0];
+      expect(items[0].meta.artistName).toBe("Beyoncé");
+    });
+
+    it("still accepts the scrobble when queueing the forward fails", async () => {
+      upsertListen.mockResolvedValue({ created: true, listen: { id: "l1" }, track: { id: "t1" } });
+      forwarder.enqueue.mockRejectedValue(new Error("outbox down"));
+      await expect(
+        service.submitListens("u1", { listen_type: "single", payload: [item()] }),
+      ).resolves.toEqual({ status: "ok", accepted: 1 });
+    });
+
+    it("sends playing-now straight to the forwarder without blocking on failure", async () => {
+      forwarder.nowPlaying.mockRejectedValue(new Error("remote down"));
+      await expect(
+        service.submitListens("u1", { listen_type: "playing_now", payload: [item()] }),
+      ).resolves.toEqual({ status: "ok" });
+      expect(forwarder.nowPlaying).toHaveBeenCalledWith("u1", expect.objectContaining({ trackName: "Track" }));
+      expect(forwarder.enqueue).not.toHaveBeenCalled();
     });
   });
 

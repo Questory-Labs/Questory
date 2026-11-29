@@ -1124,7 +1124,7 @@ model WatchHourBucket {
 model SourceConnection {
   id             String    @id @default(cuid())
   userId         String
-  /** trakt | anilist | mal | kitsu | bangumi | shikimori | lastfm | spotify */
+  /** trakt | anilist | mal | kitsu | bangumi | shikimori | lastfm | librefm | lastfm_custom | listenbrainz | listenbrainz_custom | spotify */
   provider       String
   externalUserId String?
   accessToken    String
@@ -1136,13 +1136,36 @@ model SourceConnection {
   lastSyncedAt   DateTime?
   /** Last provider error; `auth_failed` stops native music polling until reconnect. */
   lastError      String?
+  mode            String    @default("import")
+  baseUrl         String?
+  authUrl         String?
+  credentials     String?
+  forwardError    String?
+  lastForwardedAt DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  outbox ScrobbleOutbox[]
 
   @@unique([userId, provider])
   @@index([provider])
+}
+
+model ScrobbleOutbox {
+  id            String   @id @default(cuid())
+  connectionId  String
+  dedupKey      String
+  payload       String
+  attempts      Int      @default(0)
+  nextAttemptAt DateTime @default(now())
+  lastError     String?
+  createdAt     DateTime @default(now())
+
+  connection SourceConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, dedupKey])
+  @@index([nextAttemptAt])
 }
 
 model ImportJob {

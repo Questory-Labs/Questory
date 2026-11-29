@@ -94,6 +94,11 @@ describe("CatalogService scrobble corrections", () => {
       }),
     );
     expect(result.track.id).toBe("t-corrected");
+    expect(result.created && result.meta).toMatchObject({
+      artistName: "Artist A",
+      trackName: "Corrected Song",
+      releaseName: "Album A",
+    });
   });
 
   it("uses target album id when resolving corrected tracks", async () => {

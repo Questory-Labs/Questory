@@ -1,5 +1,9 @@
 import { lookup } from "node:dns/promises";
+import type { LookupAddress } from "node:dns";
+import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
+
+const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 
 const blocked = new BlockList();
 for (const [net, prefix] of [
@@ -67,7 +71,13 @@ function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   });
 }
 
-export async function assertPublicHttpsTarget(raw: string, signal?: AbortSignal): Promise<URL> {
+type ResolvedTarget = { url: URL; addresses: string[] | null };
+
+async function resolvePublicHttpsTarget(
+  raw: string,
+  signal?: AbortSignal,
+  opts?: { allowPrivate?: boolean },
+): Promise<ResolvedTarget> {
   let url: URL;
   try {
     url = new URL(raw);
@@ -78,7 +88,7 @@ export async function assertPublicHttpsTarget(raw: string, signal?: AbortSignal)
   if (url.username || url.password) {
     throw new OutboundTargetError("Destination must not embed credentials");
   }
-  if (allowPrivateHosts()) return url;
+  if (opts?.allowPrivate ?? allowPrivateHosts()) return { url, addresses: null };
   const host = url.hostname.replace(/^\[|\]$/g, "");
   let addresses: string[];
   if (isIP(host)) {
@@ -95,7 +105,101 @@ export async function assertPublicHttpsTarget(raw: string, signal?: AbortSignal)
   if (addresses.length === 0 || addresses.some(isBlockedAddress)) {
     throw new OutboundTargetError("Destination host is not allowed");
   }
-  return url;
+  return { url, addresses };
+}
+
+export async function assertPublicHttpsTarget(
+  raw: string,
+  signal?: AbortSignal,
+  opts?: { allowPrivate?: boolean },
+): Promise<URL> {
+  return (await resolvePublicHttpsTarget(raw, signal, opts)).url;
+}
+
+type PinnedLookupCallback = (
+  err: NodeJS.ErrnoException | null,
+  address: string | LookupAddress[],
+  family?: number,
+) => void;
+
+export function pinnedLookup(addresses: string[]) {
+  const records: LookupAddress[] = addresses.map((address) => ({
+    address,
+    family: isIP(address) === 6 ? 6 : 4,
+  }));
+  return (
+    _hostname: string,
+    options: { all?: boolean } | number | undefined,
+    callback: PinnedLookupCallback,
+  ) => {
+    if (typeof options === "object" && options?.all) {
+      callback(null, records);
+      return;
+    }
+    callback(null, records[0].address, records[0].family);
+  };
+}
+
+function toHeaders(raw: Record<string, string | string[] | undefined>): Headers {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(raw)) {
+    if (value === undefined) continue;
+    for (const item of Array.isArray(value) ? value : [value]) headers.append(name, item);
+  }
+  return headers;
+}
+
+function pinnedRequest(
+  target: ResolvedTarget,
+  init: { method: string; headers?: Record<string, string>; body?: string; signal: AbortSignal },
+): Promise<Response> {
+  return new Promise<Response>((resolve, reject) => {
+    const req = httpsRequest(
+      target.url,
+      {
+        method: init.method,
+        headers: init.headers,
+        signal: init.signal,
+        ...(target.addresses ? { lookup: pinnedLookup(target.addresses) } : {}),
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        if (status >= 300 && status < 400) {
+          res.destroy();
+          reject(new OutboundTargetError("Destination redirects are not allowed"));
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let size = 0;
+        res.on("data", (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > MAX_RESPONSE_BYTES) {
+            res.destroy();
+            reject(new OutboundTargetError("Destination response is too large"));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on("error", reject);
+        res.on("end", () => {
+          const empty = status === 204 || status === 205 || status === 304;
+          try {
+            resolve(
+              new Response(empty ? null : Buffer.concat(chunks), {
+                status,
+                statusText: res.statusMessage,
+                headers: toHeaders(res.headers),
+              }),
+            );
+          } catch (err) {
+            reject(err);
+          }
+        });
+      },
+    );
+    req.on("error", reject);
+    req.end(init.body);
+  });
 }
 
 export async function postToPublicUrl(
@@ -114,4 +218,25 @@ export async function postToPublicUrl(
     throw new OutboundTargetError("Destination redirects are not allowed");
   }
   return res;
+}
+
+export async function fetchPublicUrl(
+  raw: string,
+  init: {
+    method?: "GET" | "POST";
+    headers?: Record<string, string>;
+    body?: string;
+    signal: AbortSignal;
+    allowPrivate?: boolean;
+  },
+): Promise<Response> {
+  const target = await resolvePublicHttpsTarget(raw, init.signal, {
+    allowPrivate: init.allowPrivate,
+  });
+  return pinnedRequest(target, {
+    method: init.method ?? "GET",
+    headers: init.headers,
+    body: init.body,
+    signal: init.signal,
+  });
 }

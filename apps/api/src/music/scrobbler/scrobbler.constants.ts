@@ -1,4 +1,11 @@
-export const MUSIC_SCROBBLER_PROVIDERS = ["lastfm", "spotify"] as const;
+export const MUSIC_SCROBBLER_PROVIDERS = [
+  "lastfm",
+  "librefm",
+  "lastfm_custom",
+  "listenbrainz",
+  "listenbrainz_custom",
+  "spotify",
+] as const;
 
 export type MusicScrobblerProviderId =
   (typeof MUSIC_SCROBBLER_PROVIDERS)[number];
@@ -6,6 +13,54 @@ export type MusicScrobblerProviderId =
 export const LASTFM_PROVIDER = "lastfm" as const;
 
 export const LASTFM_SUBMISSION_CLIENT = "questory_lastfm";
+
+export function scrobblerSubmissionClient(provider: string): string {
+  return `questory_${provider}`;
+}
+
+export const QUESTORY_FORWARD_CLIENT = "Questory";
+export const SCROBBLER_CATCHUP_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
+export const LISTENBRAINZ_DEFAULT_API = "https://api.listenbrainz.org";
+export const LIBREFM_API = "https://libre.fm/2.0/";
+export const LIBREFM_AUTH_URL = "https://libre.fm/api/auth/";
+export const LISTENBRAINZ_POLL_INTERVAL_MS = 60_000;
+export const LISTENBRAINZ_MAX_RPS = 2;
+export const LISTENBRAINZ_PAGE_COUNT = 100;
+export const LISTENBRAINZ_SUBMIT_BATCH = 100;
+export const AUDIOSCROBBLER_SCROBBLE_BATCH = 50;
+export const SCROBBLER_HTTP_TIMEOUT_MS = 15_000;
+
+export const FORWARD_DRAIN_BATCH = 200;
+export const FORWARD_ENQUEUE_CHUNK = 500;
+export const FORWARD_MAX_ATTEMPTS = 10;
+export const FORWARD_BACKOFF_BASE_MS = 30_000;
+export const FORWARD_BACKOFF_MAX_MS = 6 * 60 * 60 * 1000;
+export const FORWARD_TARGET_CACHE_TTL_SECONDS = 30;
+export const FORWARD_DRAIN_BUDGET_MS = 45_000;
+export const FORWARD_DRAIN_LOCK_TTL_SECONDS = 120;
+export const FORWARD_DRAIN_LOCK_KEY = "scrobbler:outbox:drain";
+export const FORWARD_ERROR_MAX_LENGTH = 500;
+
+export function forwardBackoffMs(attempts: number): number {
+  const exp = FORWARD_BACKOFF_BASE_MS * 2 ** Math.max(0, attempts - 1);
+  return Math.min(FORWARD_BACKOFF_MAX_MS, exp);
+}
+
+export function forwardTargetCacheKey(userId: string): string {
+  return `scrobbler:forward:${userId}`;
+}
+
+export function scrobblerAuthCacheKey(provider: string, token: string): string {
+  return `scrobbler:${provider}:auth:${token}`;
+}
+
+export function scrobblerModeCacheKey(provider: string, userId: string): string {
+  return `scrobbler:${provider}:mode:${userId}`;
+}
+
+export function scrobblerPendingCacheKey(provider: string, userId: string): string {
+  return `scrobbler:${provider}:pending:${userId}`;
+}
 
 /** Stored on SourceConnection.lastError when the provider session is dead. */
 export const SCROBBLER_AUTH_FAILED = "auth_failed";
@@ -26,7 +81,7 @@ export const SCROBBLER_QUEUE_NAME = "music-scrobble";
 
 export const LASTFM_POLL_INTERVAL_MS = 30_000;
 export const LASTFM_CATCHUP_MAX_TRACKS = 200;
-export const LASTFM_CATCHUP_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
+export const LASTFM_CATCHUP_LOOKBACK_MS = SCROBBLER_CATCHUP_LOOKBACK_MS;
 export const LASTFM_RECENT_LIMIT = 50;
 
 export function nativeCacheKey(userId: string): string {
@@ -34,11 +89,11 @@ export function nativeCacheKey(userId: string): string {
 }
 
 export function lastFmAuthCacheKey(token: string): string {
-  return `scrobbler:lastfm:auth:${token}`;
+  return scrobblerAuthCacheKey(LASTFM_PROVIDER, token);
 }
 
 export function lastFmPendingCacheKey(userId: string): string {
-  return `scrobbler:lastfm:pending:${userId}`;
+  return scrobblerPendingCacheKey(LASTFM_PROVIDER, userId);
 }
 
 export function scrobblerLockKey(provider: string, userId: string): string {

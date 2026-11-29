@@ -193,13 +193,13 @@ Host ports `3000` and `4000` are fixed in `docker-compose.yml`. To change or res
 
 ## Music analytics (optional)
 
-Questory Music runs **inside the Steam API** (`apps/api`). Live plays can come from **native Last.fm polling** (Music → Sources → Connect Last.fm) or from [multi-scrobbler](https://github.com/foxxmd/multi-scrobbler) / any ListenBrainz-compatible client. Connecting a native scrobbler **disables** ListenBrainz ingest for that user — `/1/*` requests are rejected with 403 until they disconnect.
+Questory Music runs **inside the Steam API** (`apps/api`). Live plays can come from a **native scrobbler connection** (Music → Sources: Last.fm, Libre.fm, ListenBrainz, or a custom Last.fm- or ListenBrainz-compatible server) or from [multi-scrobbler](https://github.com/foxxmd/multi-scrobbler) / any ListenBrainz-compatible client. Each user can connect **one** native scrobbler at a time. A connection that imports **disables** ListenBrainz ingest for that user — `/1/*` requests are rejected with 403 until they disconnect or switch to forward-only.
 
 ### Enable
 
 Music **shares the same database** as Steam (same `DATABASE_URL`). Schema is owned by `packages/db`.
 
-1. Turn the domain on in **Admin → Settings**, or leave it unsaved and set `FEATURE_MUSIC=true` (or `NEXT_PUBLIC_ENABLE_MUSIC=true`) on every API process. Under Compose, only `NEXT_PUBLIC_ENABLE_MUSIC` applies. Ingest tokens are **per-user** — mint them in **Settings → Profile** after signing in (not env vars), unless native Last.fm is connected:
+1. Turn the domain on in **Admin → Settings**, or leave it unsaved and set `FEATURE_MUSIC=true` (or `NEXT_PUBLIC_ENABLE_MUSIC=true`) on every API process. Under Compose, only `NEXT_PUBLIC_ENABLE_MUSIC` applies. Ingest tokens are **per-user** — mint them in **Settings → Profile** after signing in (not env vars), unless a native scrobbler that imports is connected:
 
 ```env
 NEXT_PUBLIC_ENABLE_MUSIC=true
@@ -226,9 +226,41 @@ Native Last.fm polling runs in the API process by default. The full and producti
 
 Last.fm credentials are stored encrypted with `MUSIC_CREDS_KEY`, falling back to `SESSION_SECRET`. Set `MUSIC_CREDS_KEY` if you may ever rotate the session secret.
 
+### Other native scrobblers
+
+Each provider has its own feature flag in **Admin → Settings** (Last.fm, Libre.fm, ListenBrainz scrobbler, Custom scrobblers).
+
+| Provider | Setup |
+|----------|-------|
+| Libre.fm | Set `LIBREFM_API_KEY` and `LIBREFM_API_SECRET` (Libre.fm accepts any 32-character values) and `SCROBBLER_CALLBACK_BASE_URL`. |
+| ListenBrainz | No server config. Users paste their token from listenbrainz.org/settings. |
+| Custom Last.fm-compatible | Set `SCROBBLER_CALLBACK_BASE_URL`. Users enter the server's API URL, optional auth URL (defaults to `<origin>/api/auth/`), API key and secret. |
+| Custom ListenBrainz-compatible | No server config. Users enter the server URL (for example `https://host/apis/listenbrainz`) and a token. |
+
+```env
+LIBREFM_API_KEY=
+LIBREFM_API_SECRET=
+SCROBBLER_CALLBACK_BASE_URL=http://localhost:4000/v1/music/scrobbler/callback
+# SCROBBLER_ALLOW_PRIVATE_HOSTS=false
+```
+
+The web-auth callback is `SCROBBLER_CALLBACK_BASE_URL/<provider>` (`librefm` or `lastfm_custom`). Last.fm keeps its own `LASTFM_REDIRECT_URI`.
+
+Custom server URLs must be `https://` and resolve to a public address. Set `SCROBBLER_ALLOW_PRIVATE_HOSTS=true` to allow LAN servers (Maloja, Koito, a local multi-scrobbler). This relaxes the SSRF guard for scrobbler URLs only, so enable it only when every user of the instance is trusted. `NOTIFICATIONS_ALLOW_PRIVATE_HOSTS` does not apply to scrobblers. Custom API keys, secrets and tokens are stored encrypted like Last.fm sessions.
+
+#### Modes and forwarding
+
+Every connection has a mode, changeable after connecting:
+
+- **Import**: poll the account for new listens (the only mode before this feature; existing connections stay on it).
+- **Forward**: send listens that reach Questory (ListenBrainz ingest, history file imports) to the account. Forward-only keeps ListenBrainz ingest working, so multi-scrobbler can feed Questory while Questory relays to Last.fm, Libre.fm or ListenBrainz.
+- **Both**: import and forward.
+
+Listens are never sent back to the provider they came from. Forwards go through a database outbox drained by the scrobbler loop (in the API or the `scrobbler` worker), batched per provider with retries and backoff. After repeated failures a listen is dropped and the error shows on the connection; an expired session pauses forwarding until the user reconnects. Profile archive restores are not forwarded.
+
 ### Point multi-scrobbler at Questory Music
 
-Use this path only when the user has **not** connected native Last.fm. Multi-scrobbler’s [ListenBrainz client](https://docs.multi-scrobbler.app/configuration/clients/listenbrainz/) (or the [Koito client](https://docs.multi-scrobbler.app/configuration/clients/koito/) pattern):
+Use this path only when the user has **not** connected a native scrobbler in import or both mode. Multi-scrobbler’s [ListenBrainz client](https://docs.multi-scrobbler.app/configuration/clients/listenbrainz/) (or the [Koito client](https://docs.multi-scrobbler.app/configuration/clients/koito/) pattern):
 
 | Variable | Value |
 |----------|--------|

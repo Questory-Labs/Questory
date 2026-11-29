@@ -1,4 +1,9 @@
 import { BadRequestException, Injectable, Logger } from "@nestjs/common";
+import {
+  ScrobblerModeSchema,
+  modeImports,
+  type ScrobblerMode,
+} from "@questorylabs/shared";
 import { CacheService } from "../../../cache/cache.service";
 import {
   isLastFmConfigured,
@@ -10,6 +15,7 @@ import {
   SCROBBLER_AUTH_TOKEN_TTL_SECONDS,
   lastFmAuthCacheKey,
   lastFmPendingCacheKey,
+  scrobblerModeCacheKey,
 } from "../scrobbler.constants";
 import { ScrobblerConnections } from "../scrobbler.connections";
 import { ScrobblerLoop } from "../scrobbler.loop";
@@ -30,7 +36,7 @@ export class LastFmAuth {
     return isLastFmConfigured();
   }
 
-  async authorizeUrl(userId: string): Promise<string> {
+  async authorizeUrl(userId: string, mode?: ScrobblerMode): Promise<string> {
     if (!this.configured()) {
       throw new BadRequestException(
         "LASTFM_API_KEY, LASTFM_API_SECRET, and LASTFM_REDIRECT_URI must be set",
@@ -48,6 +54,15 @@ export class LastFmAuth {
       token,
       SCROBBLER_AUTH_TOKEN_TTL_SECONDS,
     );
+    if (mode) {
+      await this.cache.setJson(
+        scrobblerModeCacheKey(LASTFM_PROVIDER, userId),
+        mode,
+        SCROBBLER_AUTH_TOKEN_TTL_SECONDS,
+      );
+    } else {
+      await this.cache.del(scrobblerModeCacheKey(LASTFM_PROVIDER, userId));
+    }
     // Last.fm only redirects if `cb` matches the API-account Callback URL exactly.
     // Extra query params (e.g. state) make it show "close your browser" instead.
     const url = new URL("https://www.last.fm/api/auth/");
@@ -67,19 +82,24 @@ export class LastFmAuth {
     if (!sessionKey || !username) {
       throw new BadRequestException("Last.fm session exchange failed");
     }
+    const mode = await this.pendingMode(userId);
     await this.connections.upsert({
       userId,
       provider: LASTFM_PROVIDER,
       accessToken: sessionKey,
       externalUserId: username,
+      ...(mode ? { mode } : {}),
     });
     await this.cache.del(lastFmAuthCacheKey(token));
     await this.cache.del(lastFmPendingCacheKey(userId));
-    void this.loop.pollNow(userId, LASTFM_PROVIDER).catch((err) =>
-      this.logger.warn(
-        `Last.fm catch-up failed: ${err instanceof Error ? err.message : String(err)}`,
-      ),
-    );
+    await this.cache.del(scrobblerModeCacheKey(LASTFM_PROVIDER, userId));
+    if (modeImports(mode)) {
+      void this.loop.pollNow(userId, LASTFM_PROVIDER).catch((err) =>
+        this.logger.warn(
+          `Last.fm catch-up failed: ${err instanceof Error ? err.message : String(err)}`,
+        ),
+      );
+    }
     return { ok: true as const, userId, username };
   }
 
@@ -97,8 +117,16 @@ export class LastFmAuth {
     return this.connections.lastFmStatus(userId);
   }
 
+  private async pendingMode(userId: string): Promise<ScrobblerMode | undefined> {
+    const raw = await this.cache.getJson<string>(
+      scrobblerModeCacheKey(LASTFM_PROVIDER, userId),
+    );
+    const parsed = ScrobblerModeSchema.safeParse(raw);
+    return parsed.success ? parsed.data : undefined;
+  }
+
   /** Last.fm often leaves you on their "close the browser" page. Finish when you come back. */
-  private async finishPending(userId: string): Promise<void> {
+  async finishPending(userId: string): Promise<void> {
     const token = await this.cache.getJson<string>(lastFmPendingCacheKey(userId));
     if (!token) return;
     try {

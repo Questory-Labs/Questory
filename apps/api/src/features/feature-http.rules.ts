@@ -1,4 +1,9 @@
-import type { FeatureDomain, FeatureSource } from "@questorylabs/shared";
+import {
+  SCROBBLER_PROVIDER_FLAGS,
+  ScrobblerConnectProviderSchema,
+  type FeatureDomain,
+  type FeatureSource,
+} from "@questorylabs/shared";
 import {
   LIST_PROVIDER_DOMAINS,
   LIST_PROVIDER_SOURCES,
@@ -12,6 +17,19 @@ export type FeatureHttpRequirement = {
 function pathname(url: string): string {
   const path = (url.split("?")[0] || "/").replace(/\/+$/, "") || "/";
   return path.startsWith("/") ? path : `/${path}`;
+}
+
+const SCROBBLER_PREFIX = "/v1/music/scrobbler";
+
+function scrobblerRoute(path: string): FeatureHttpRequirement | null {
+  if (path !== SCROBBLER_PREFIX && !path.startsWith(`${SCROBBLER_PREFIX}/`)) return null;
+  const [first, second] = path.slice(SCROBBLER_PREFIX.length + 1).split("/");
+  const segment = first === "callback" ? second : first;
+  const provider = ScrobblerConnectProviderSchema.safeParse(segment);
+  if (provider.success) {
+    return { domain: "music", source: SCROBBLER_PROVIDER_FLAGS[provider.data] };
+  }
+  return { domain: "music" };
 }
 
 function anyListDomain(source: FeatureSource): FeatureHttpRequirement {
@@ -38,9 +56,8 @@ export function matchFeatureRoute(url: string): FeatureHttpRequirement | null {
     return { domain: "watch", source: "watchWebhooks" };
   }
 
-  if (path.startsWith("/v1/music/scrobbler/lastfm")) {
-    return { domain: "music", source: "lastfm" };
-  }
+  const scrobbler = scrobblerRoute(path);
+  if (scrobbler) return scrobbler;
   if (path.startsWith("/v1/music/imports")) {
     return { domain: "music", source: "musicImports" };
   }

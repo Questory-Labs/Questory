@@ -49,3 +49,42 @@ export function isLastFmConfigured(): boolean {
       (process.env.LASTFM_REDIRECT_URI || "").trim(),
   );
 }
+
+export function resolveLibreFmApiKey(): string {
+  return (process.env.LIBREFM_API_KEY || "").trim();
+}
+
+export function resolveLibreFmApiSecret(): string {
+  return (process.env.LIBREFM_API_SECRET || "").trim();
+}
+
+export function resolveScrobblerCallbackUri(provider: string): string {
+  const explicit = (process.env.SCROBBLER_CALLBACK_BASE_URL || "").trim();
+  const base = explicit
+    ? explicit.replace(/\/$/, "")
+    : `http://localhost:${resolveApiPort()}/v1/music/scrobbler/callback`;
+  return `${base}/${provider}`;
+}
+
+export function isLibreFmConfigured(): boolean {
+  return Boolean(
+    resolveLibreFmApiKey() &&
+      resolveLibreFmApiSecret() &&
+      (process.env.SCROBBLER_CALLBACK_BASE_URL || "").trim(),
+  );
+}
+
+export function isCustomLastFmConfigured(): boolean {
+  return Boolean((process.env.SCROBBLER_CALLBACK_BASE_URL || "").trim());
+}
+
+export function scrobblerAllowsPrivateHosts(): boolean {
+  return /^(1|true|yes)$/i.test(
+    (process.env.SCROBBLER_ALLOW_PRIVATE_HOSTS || "").trim(),
+  );
+}
+
+function resolveApiPort(): number {
+  const port = Number(process.env.API_PORT || 4000);
+  return Number.isFinite(port) && port > 0 ? port : 4000;
+}

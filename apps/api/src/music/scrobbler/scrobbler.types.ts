@@ -12,6 +12,12 @@ export type SourceConn = {
   syncCursor: string | null;
   lastSyncedAt: Date | null;
   lastError: string | null;
+  mode?: string;
+  baseUrl?: string | null;
+  authUrl?: string | null;
+  credentials?: string | null;
+  forwardError?: string | null;
+  lastForwardedAt?: Date | null;
 };
 
 export type ScrobbleObservation =
@@ -28,7 +34,29 @@ export type ScrobblePollResult = {
 export interface ScrobbleSource {
   readonly id: MusicScrobblerProviderId;
   readonly pollIntervalMs: number;
+  readonly maxRps: number;
   isConfigured(): boolean;
   ensureSession(conn: SourceConn): Promise<SourceConn>;
   poll(conn: SourceConn): Promise<ScrobblePollResult>;
+}
+
+export type ForwardListen = {
+  artistName: string;
+  trackName: string;
+  releaseName?: string | null;
+  listenedAt: number;
+  durationMs?: number | null;
+  recordingMbid?: string | null;
+  releaseMbid?: string | null;
+  artistMbids?: string[];
+};
+
+export class ScrobbleForwardError extends Error {
+  constructor(
+    message: string,
+    readonly authFailed = false,
+  ) {
+    super(message);
+    this.name = "ScrobbleForwardError";
+  }
 }

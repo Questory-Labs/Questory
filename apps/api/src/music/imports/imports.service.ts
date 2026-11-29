@@ -16,6 +16,7 @@ import { Prisma } from "../../generated/prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { isPrismaAdmissionConflict } from "../../profile-data/profile-data.locks";
 import { UsersService } from "../users/users.service";
+import { ScrobbleForwarder } from "../scrobbler/scrobbler.forwarder";
 import { FeatureFlagsService } from "../../features/feature-flags.service";
 import { resolveDbProvider } from "../lib/runtime-config";
 import { parseImportInWorker } from "./parse-in-worker";
@@ -104,6 +105,7 @@ export class ImportsService implements OnModuleInit {
     private readonly enrichment: EnrichmentService,
     private readonly users: UsersService,
     private readonly flags: FeatureFlagsService,
+    private readonly forwarder: ScrobbleForwarder,
   ) {}
 
   async onModuleInit() {
@@ -290,30 +292,30 @@ export class ImportsService implements OnModuleInit {
       const cache = createImportEntityCache();
       /** Track ids already evaluated for enrichment this job (enqueue or skip). */
       const enrichmentChecked = new Set<string>();
+      const forward = this.forwarder.buffer(userId, { importSource: source });
 
       for (let i = 0; i < listens.length; i += 1) {
         const item = listens[i];
         try {
-          const result = await this.catalog.upsertListen(
-            userId,
-            {
-              artistName: item.artistName,
-              trackName: item.trackName,
-              releaseName: item.releaseName,
-              listenedAt: item.listenedAt,
-              listenType: "import",
-              recordingMbid: item.recordingMbid,
-              releaseMbid: item.releaseMbid,
-              artistMbids: item.artistMbids,
-              durationMs: item.durationMs,
-              mediaPlayer: item.mediaPlayer,
-              submissionClient: item.submissionClient,
-              musicService: item.musicService,
-            },
-            cache,
-          );
-          if (result.created) accepted += 1;
-          else skipped += 1;
+          const meta = {
+            artistName: item.artistName,
+            trackName: item.trackName,
+            releaseName: item.releaseName,
+            listenedAt: item.listenedAt,
+            listenType: "import",
+            recordingMbid: item.recordingMbid,
+            releaseMbid: item.releaseMbid,
+            artistMbids: item.artistMbids,
+            durationMs: item.durationMs,
+            mediaPlayer: item.mediaPlayer,
+            submissionClient: item.submissionClient,
+            musicService: item.musicService,
+          };
+          const result = await this.catalog.upsertListen(userId, meta, cache);
+          if (result.created) {
+            accepted += 1;
+            await forward.push({ listenId: result.listen.id, meta: result.meta });
+          } else skipped += 1;
 
           const hasMbid =
             Boolean(item.recordingMbid) || Boolean(item.artistMbids?.[0]);
@@ -339,6 +341,8 @@ export class ImportsService implements OnModuleInit {
           await yieldEventLoop();
         }
       }
+
+      await forward.flush();
 
       // Safety net: enqueue any catalog gaps the per-listen path missed.
       const enrichQueued = await this.enrichment.enqueueIncompleteCatalog(5000);

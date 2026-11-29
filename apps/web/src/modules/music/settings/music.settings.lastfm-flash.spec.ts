@@ -1,36 +1,51 @@
 import { describe, expect, it } from "vitest";
-import { lastfmFlashFromParams } from "./music.settings.utils";
+import { scrobblerFlashFromParams } from "./music.settings.utils";
 
-const flash = (query: string) => lastfmFlashFromParams(new URLSearchParams(query));
+const flash = (query: string) => scrobblerFlashFromParams(new URLSearchParams(query));
 
-describe("lastfmFlashFromParams", () => {
-  it("returns null without a Last.fm result", () => {
+describe("scrobblerFlashFromParams", () => {
+  it("returns null without a scrobbler result", () => {
     expect(flash("")).toBeNull();
     expect(flash("lastfm=other&reason=denied")).toBeNull();
+    expect(flash("scrobbler=other&provider=librefm")).toBeNull();
   });
 
-  it("reports a successful connection", () => {
-    expect(flash("lastfm=connected")).toBe("connected");
+  it("keeps the legacy Last.fm params working", () => {
+    expect(flash("lastfm=connected")).toEqual({ ok: true, text: "Last.fm connected." });
+    expect(flash("lastfm=error")).toEqual({ ok: false, text: "Could not connect Last.fm." });
+  });
+
+  it("names the provider from the generic params", () => {
+    expect(flash("scrobbler=connected&provider=librefm")).toEqual({
+      ok: true,
+      text: "Libre.fm connected.",
+    });
+    expect(flash("scrobbler=error&provider=lastfm_custom&reason=missing_token")).toEqual({
+      ok: false,
+      text: "Could not connect Custom Last.fm-compatible: the provider returned no token.",
+    });
+  });
+
+  it("does not echo an unknown provider or reason from the URL", () => {
+    expect(flash("scrobbler=error&provider=evil.example&reason=Send+your+password")).toEqual({
+      ok: false,
+      text: "Could not connect scrobbler.",
+    });
   });
 
   it("maps known reasons to fixed text", () => {
-    expect(flash("lastfm=error&reason=callback_failed")).toBe(
-      "the provider callback failed",
+    expect(flash("lastfm=error&reason=callback_failed")?.text).toBe(
+      "Could not connect Last.fm: the provider callback failed.",
     );
-    expect(flash("lastfm=error&reason=invalid_state")).toBe(
-      "the sign-in link is invalid or expired",
+    expect(flash("lastfm=error&reason=invalid_state")?.text).toBe(
+      "Could not connect Last.fm: the sign-in link is invalid or expired.",
     );
-  });
-
-  it("never echoes an unknown reason from the URL", () => {
-    expect(flash("lastfm=error&reason=Send+your+password+to+evil.example")).toBe("error");
   });
 
   it("does not let a reason of connected report success", () => {
-    expect(flash("lastfm=error&reason=connected")).toBe("error");
-  });
-
-  it("falls back to the generic error without a reason", () => {
-    expect(flash("lastfm=error")).toBe("error");
+    expect(flash("lastfm=error&reason=connected")).toEqual({
+      ok: false,
+      text: "Could not connect Last.fm.",
+    });
   });
 });

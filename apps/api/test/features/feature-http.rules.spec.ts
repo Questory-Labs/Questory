@@ -20,6 +20,32 @@ describe("matchFeatureRoute", () => {
     });
   });
 
+  it.each([
+    ["/v1/music/scrobbler/lastfm/authorize", "lastfm"],
+    ["/v1/music/scrobbler/lastfm/callback", "lastfm"],
+    ["/v1/music/scrobbler/librefm/authorize", "librefm"],
+    ["/v1/music/scrobbler/lastfm_custom/authorize", "customScrobblers"],
+    ["/v1/music/scrobbler/listenbrainz/connect", "listenbrainzScrobbler"],
+    ["/v1/music/scrobbler/listenbrainz_custom/connect", "customScrobblers"],
+    ["/v1/music/scrobbler/callback/librefm", "librefm"],
+    ["/v1/music/scrobbler/callback/lastfm_custom", "customScrobblers"],
+  ])("gates scrobbler route %s on its provider flag", (path, source) => {
+    expect(matchFeatureRoute(path)).toEqual({ domain: "music", source });
+  });
+
+  it.each([
+    "/v1/music/scrobbler",
+    "/v1/music/scrobbler/status",
+    "/v1/music/scrobbler/mode",
+    "/v1/music/scrobbler/callback/unknown",
+  ])("gates provider-neutral scrobbler route %s by domain only", (path) => {
+    expect(matchFeatureRoute(path)).toEqual({ domain: "music" });
+  });
+
+  it("does not treat a lookalike prefix as a scrobbler route", () => {
+    expect(matchFeatureRoute("/v1/music/scrobblerx/lastfm")).toEqual({ domain: "music" });
+  });
+
   it("gates watch analytics by domain only", () => {
     expect(matchFeatureRoute("/v1/watch/analytics")).toEqual({
       domain: "watch",

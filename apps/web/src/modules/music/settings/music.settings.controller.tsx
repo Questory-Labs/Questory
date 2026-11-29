@@ -12,6 +12,7 @@ import {
 import { useResource, useStore } from "@questorylabs/qhttp/react";
 import { cloneElements } from "@questorylabs/ui";
 import { api } from "@/lib/api";
+import { SCROBBLER_PROVIDER_FLAGS } from "@questorylabs/shared";
 import { sourceEnabled } from "@/lib/app-status";
 import { useFeatureSources } from "@/hooks/useFeatureSources";
 import { musicUrl } from "@/lib/music";
@@ -20,7 +21,15 @@ import type {
   ImportJob,
   ImportStart,
 } from "./music.settings.types";
-import { isMusicImportFile, lastfmFlashFromParams } from "./music.settings.utils";
+import {
+  isMusicImportFile,
+  scrobblerFlashFromParams,
+  type ScrobblerFlash,
+} from "./music.settings.utils";
+
+const SCROBBLER_SOURCES = [
+  ...new Set(Object.values(SCROBBLER_PROVIDER_FLAGS)),
+];
 
 export const MusicSettingsController = ({ children }: PropsWithChildren) => {
   const store = useStore();
@@ -32,7 +41,7 @@ export const MusicSettingsController = ({ children }: PropsWithChildren) => {
   const [job, setJob] = useState<ImportJob | null>(null);
   const [restoring, setRestoring] = useState(true);
   const [dragging, setDragging] = useState(false);
-  const [lastfmFlash, setLastfmFlash] = useState<string | null>(null);
+  const [scrobblerFlash, setScrobblerFlash] = useState<ScrobblerFlash | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const identity = useResource({
@@ -131,8 +140,8 @@ export const MusicSettingsController = ({ children }: PropsWithChildren) => {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const flash = lastfmFlashFromParams(params);
-    if (flash) setLastfmFlash(flash);
+    const flash = scrobblerFlashFromParams(params);
+    if (flash) setScrobblerFlash(flash);
   }, []);
 
   const busy =
@@ -237,8 +246,8 @@ export const MusicSettingsController = ({ children }: PropsWithChildren) => {
     identity,
     ingestActive,
     nativeLocked,
-    lastfmFlash,
-    showLastfm: sourceEnabled(sources, "lastfm"),
+    scrobblerFlash,
+    showScrobbler: SCROBBLER_SOURCES.some((source) => sourceEnabled(sources, source)),
     showListenbrainzIngest: sourceEnabled(sources, "listenbrainzIngest"),
     showMusicImports: sourceEnabled(sources, "musicImports"),
     fileName,

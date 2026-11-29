@@ -39,6 +39,10 @@ describe("ImportsService background job", () => {
     enqueueIncompleteCatalog: ReturnType<typeof vi.fn>;
   };
   let service: ImportsService;
+  const push = vi.fn().mockResolvedValue(undefined);
+  const flush = vi.fn().mockResolvedValue(undefined);
+  const buffer = vi.fn(() => ({ push, flush }));
+  const forwarder = { buffer };
 
   const stagingDir = () => join(state.root, "music-imports", "job-1");
 
@@ -60,10 +64,12 @@ describe("ImportsService background job", () => {
     await mkdir(uploadDir, { recursive: true });
     await writeFile(uploadPath, "{}");
     state.parse.mockReset();
+    for (const fn of [push, flush, buffer]) fn.mockClear();
 
     update = vi.fn().mockResolvedValue({});
     upsertListen = vi.fn().mockImplementation(async (_u, item) => ({
       created: true,
+      listen: { id: `listen:${item.trackName}` },
       track: { id: `track:${item.trackName}` },
     }));
     enrichment = {
@@ -91,6 +97,7 @@ describe("ImportsService background job", () => {
       enrichment as never,
       { findById: vi.fn().mockResolvedValue({ id: "u-1" }) } as never,
       { assertSourceEnabled: vi.fn() } as never,
+      forwarder as never,
     );
   });
 
@@ -117,6 +124,23 @@ describe("ImportsService background job", () => {
     expect(cache).toBeDefined();
   });
 
+  it("forwards only created listens tagged with the import source", async () => {
+    upsertListen
+      .mockImplementationOnce(async (_u: string, meta: object) => ({
+        created: true,
+        listen: { id: "l1" },
+        track: { id: "a" },
+        meta: { ...meta, trackName: "Corrected" },
+      }))
+      .mockResolvedValueOnce({ created: false, listen: { id: "l2" }, track: { id: "a" } });
+    await runWith([listen(), listen()]);
+    expect(push.mock.calls[0][0].meta.trackName).toBe("Corrected");
+    expect(buffer).toHaveBeenCalledWith("u-1", { importSource: "maloja_json" });
+    expect(push).toHaveBeenCalledOnce();
+    expect(push.mock.calls[0][0]).toMatchObject({ listenId: "l1", meta: { listenType: "import" } });
+    expect(flush).toHaveBeenCalledOnce();
+  });
+
   it("shares one entity cache across the job", async () => {
     await runWith([listen(), listen()]);
     expect(upsertListen.mock.calls[0][2]).toBe(upsertListen.mock.calls[1][2]);
@@ -130,9 +154,9 @@ describe("ImportsService background job", () => {
 
   it("counts created and duplicate listens separately", async () => {
     upsertListen
-      .mockResolvedValueOnce({ created: true, track: { id: "a" } })
+      .mockResolvedValueOnce({ created: true, listen: { id: "l" }, track: { id: "a" } })
       .mockResolvedValueOnce({ created: false, track: { id: "a" } })
-      .mockResolvedValueOnce({ created: true, track: { id: "b" } });
+      .mockResolvedValueOnce({ created: true, listen: { id: "l" }, track: { id: "b" } });
     await runWith([listen(), listen(), listen()]);
     expect(terminal()).toMatchObject({
       status: "completed",
@@ -146,7 +170,7 @@ describe("ImportsService background job", () => {
   it("counts a failing listen as skipped and keeps going", async () => {
     upsertListen
       .mockRejectedValueOnce(new Error("db hiccup"))
-      .mockResolvedValueOnce({ created: true, track: { id: "a" } });
+      .mockResolvedValueOnce({ created: true, listen: { id: "l" }, track: { id: "a" } });
     await runWith([listen(), listen()]);
     expect(upsertListen).toHaveBeenCalledTimes(2);
     expect(terminal()).toMatchObject({

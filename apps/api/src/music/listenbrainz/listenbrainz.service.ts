@@ -4,6 +4,7 @@ import { CatalogService } from "../catalog/catalog.service";
 import { EnrichmentService } from "../enrichment/enrichment.service";
 import { PlayingNowService } from "../playing-now/playing-now.service";
 import { UsersService } from "../users/users.service";
+import { ScrobbleForwarder, type ForwardItem } from "../scrobbler/scrobbler.forwarder";
 import { hashToken } from "../lib/tokens";
 import { ListenItemSchema, SubmitListensSchema } from "./listenbrainz.schema";
 
@@ -33,6 +34,7 @@ export class ListenBrainzService {
     private readonly enrichment: EnrichmentService,
     private readonly playingNow: PlayingNowService,
     private readonly users: UsersService,
+    private readonly forwarder: ScrobbleForwarder,
   ) {}
 
   async validateToken(token: string | null) {
@@ -86,6 +88,7 @@ export class ListenBrainzService {
         });
       }
       await this.playingNow.submit(userId, meta);
+      void this.forwarder.nowPlaying(userId, meta).catch((err: unknown) => this.logForwardError(err));
       return { status: "ok" };
     }
 
@@ -106,9 +109,11 @@ export class ListenBrainzService {
     }
 
     let accepted = 0;
+    const forward: ForwardItem[] = [];
     for (const meta of metas) {
       if (!meta) continue;
       const result = await this.catalog.upsertListen(userId, meta);
+      if (result.created) forward.push({ listenId: result.listen.id, meta: result.meta });
       void this.enrichment.enqueueTrack(result.track.id).catch((err: unknown) => {
         this.logger.warn(
           `Failed to enqueue enrichment for track ${result.track.id}: ${
@@ -118,6 +123,8 @@ export class ListenBrainzService {
       });
       accepted += 1;
     }
+
+    await this.forwarder.enqueue(userId, forward).catch((err: unknown) => this.logForwardError(err));
 
     // Scrobble received — drop now-playing so the UI does not stick on the track.
     if (listenType === "single" && accepted > 0) {
@@ -232,6 +239,12 @@ export class ListenBrainzService {
           user.personaName,
       },
     };
+  }
+
+  private logForwardError(err: unknown) {
+    this.logger.warn(
+      `Failed to queue scrobble forward: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 
   private parseItem(raw: unknown, listenType: string) {

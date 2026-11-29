@@ -6,6 +6,9 @@ export type FeatureDomain = (typeof FEATURE_DOMAINS)[number];
 
 export const FEATURE_SOURCES = [
   "lastfm",
+  "librefm",
+  "listenbrainzScrobbler",
+  "customScrobblers",
   "listenbrainzIngest",
   "listenbrainzApi",
   "spotify",
@@ -37,6 +40,9 @@ export type DomainFlags = z.infer<typeof DomainFlagsSchema>;
 
 export const SourceFlagsSchema = z.object({
   lastfm: z.boolean(),
+  librefm: z.boolean(),
+  listenbrainzScrobbler: z.boolean(),
+  customScrobblers: z.boolean(),
   listenbrainzIngest: z.boolean(),
   listenbrainzApi: z.boolean(),
   spotify: z.boolean(),
@@ -79,6 +85,9 @@ export type AdminDomainFlags = z.infer<typeof AdminDomainFlagsSchema>;
 
 export const AdminSourceFlagsSchema = z.object({
   lastfm: FlagWithOriginSchema,
+  librefm: FlagWithOriginSchema,
+  listenbrainzScrobbler: FlagWithOriginSchema,
+  customScrobblers: FlagWithOriginSchema,
   listenbrainzIngest: FlagWithOriginSchema,
   listenbrainzApi: FlagWithOriginSchema,
   spotify: FlagWithOriginSchema,
@@ -138,6 +147,9 @@ export function featureDisabledMessage(
     watch: "Watch",
     read: "Read",
     lastfm: "Last.fm",
+    librefm: "Libre.fm",
+    listenbrainzScrobbler: "ListenBrainz scrobbler",
+    customScrobblers: "Custom scrobblers",
     listenbrainzIngest: "ListenBrainz ingest",
     listenbrainzApi: "ListenBrainz",
     spotify: "Spotify",

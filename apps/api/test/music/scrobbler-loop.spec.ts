@@ -25,6 +25,7 @@ describe("ScrobblerLoop", () => {
   const listActive = vi.fn();
   const get = vi.fn();
   const updatePoll = vi.fn();
+  const forwardedEchoes = vi.fn();
   const upsertListen = vi.fn();
   const submit = vi.fn();
   const clear = vi.fn();
@@ -34,6 +35,7 @@ describe("ScrobblerLoop", () => {
   const source: ScrobbleSource = {
     id: "lastfm",
     pollIntervalMs: 1,
+    maxRps: 1,
     isConfigured: () => true,
     ensureSession,
     poll,
@@ -47,6 +49,8 @@ describe("ScrobblerLoop", () => {
     listActive.mockReset();
     get.mockReset();
     updatePoll.mockReset();
+    forwardedEchoes.mockReset();
+    forwardedEchoes.mockResolvedValue(new Set());
     upsertListen.mockReset();
     submit.mockReset();
     clear.mockReset();
@@ -57,7 +61,7 @@ describe("ScrobblerLoop", () => {
 
     loop = new ScrobblerLoop(
       [source],
-      { listActive, get, updatePoll } as never,
+      { listActive, get, updatePoll, forwardedEchoes } as never,
       { upsertListen } as never,
       { submit, clear } as never,
       { enqueueTrack } as never,
@@ -66,6 +70,8 @@ describe("ScrobblerLoop", () => {
         isDomainEnabled: async () => true,
         isSourceEnabled: async () => true,
       } as never,
+
+      { drain: vi.fn().mockResolvedValue(0) } as never,
     );
     // First due is startedAt + stagger; freeze start so ticks are always due.
     (loop as unknown as { startedAt: number }).startedAt = 0;
@@ -111,6 +117,33 @@ describe("ScrobblerLoop", () => {
     await loop.pollNow("u1", "lastfm");
     await loop.pollNow("u1", "lastfm");
     expect(submit).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops polled listens that echo a listen Questory forwarded in both mode", async () => {
+    const echoed = new Date("2026-11-01T00:00:00Z");
+    const fresh = new Date("2026-11-01T00:05:00Z");
+    const listen = (listenedAt: Date, trackName: string) => ({
+      kind: "listen" as const,
+      meta: { artistName: "The Beatles", trackName, listenedAt, listenType: "single" },
+    });
+    get.mockResolvedValue(conn({ mode: "both" }));
+    poll.mockResolvedValue({
+      observations: [listen(echoed, "Let It Be"), listen(fresh, "Help!")],
+      nextCursor: "2",
+    });
+    forwardedEchoes.mockResolvedValue(new Set([echoed.getTime()]));
+    await loop.pollNow("u1", "lastfm");
+    expect(forwardedEchoes).toHaveBeenCalledWith("u1", "lastfm", [echoed, fresh]);
+    expect(upsertListen).toHaveBeenCalledTimes(1);
+    expect(upsertListen.mock.calls[0][1].trackName).toBe("Help!");
+    expect(updatePoll).toHaveBeenCalledWith("c1", expect.objectContaining({ syncCursor: "2" }));
+  });
+
+  it("does not look up echoes for import-only connections", async () => {
+    get.mockResolvedValue(conn({ mode: "import" }));
+    poll.mockResolvedValue({ observations: [], nextCursor: "2" });
+    await loop.pollNow("u1", "lastfm");
+    expect(forwardedEchoes).not.toHaveBeenCalled();
   });
 
   it("persists auth_failed and does not apply observations", async () => {
@@ -170,6 +203,8 @@ describe("ScrobblerLoop", () => {
         isDomainEnabled: async () => false,
         isSourceEnabled: async () => true,
       } as never,
+
+      { drain: vi.fn().mockResolvedValue(0) } as never,
     );
     listActive.mockResolvedValue([conn()]);
     await loop.tick();

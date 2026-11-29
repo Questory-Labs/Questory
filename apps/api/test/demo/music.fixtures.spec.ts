@@ -84,6 +84,7 @@ const SCHEMA_CASES: Array<[string, Record<string, string>, Query, z.ZodTypeAny]>
   ["/music/corrections/albums/:id", { id: ALBUM_ID }, {}, MusicCorrectionFormSchema],
   ["/music/corrections/artists/:id", { id: ARTIST_ID }, {}, MusicCorrectionFormSchema],
   ["/music/scrobbler/lastfm/status", {}, {}, MusicScrobblerStatusSchema],
+  ["/music/scrobbler/status", {}, {}, MusicScrobblerStatusSchema],
   ["/music/trending/sitewide", {}, {}, MediaTrendingShelfSchema],
 ];
 
@@ -279,6 +280,7 @@ describe("music demo fixtures", () => {
   it("keeps the import and scrobbler endpoints from triggering follow-ups", () => {
     expect(call("/music/imports/active")).toBeNull();
     expect(call("/music/scrobbler/lastfm/status").lastfm.username).toBeNull();
+    expect(call("/music/scrobbler/status").active?.pendingForwards).toBe(0);
   });
 
   it("never exposes image URLs or real identifiers", () => {

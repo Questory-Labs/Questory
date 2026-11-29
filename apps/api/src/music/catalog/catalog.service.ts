@@ -182,6 +182,7 @@ export class CatalogService implements OnModuleInit {
         artist: { id: artist.id },
         release: release ? { id: release.id } : null,
         created: true as const,
+        meta,
       };
     }
 
@@ -231,7 +232,7 @@ export class CatalogService implements OnModuleInit {
     });
 
     await this.bumpHourBucket(userId, meta.listenedAt);
-    return { listen, track, artist, release, created: true as const };
+    return { listen, track, artist, release, created: true as const, meta };
   }
 
   async peekIncomingTrackId(

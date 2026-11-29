@@ -1,7 +1,7 @@
 import type { MusicPlayingNow } from "@questorylabs/shared";
 import {
-  LASTFM_PROVIDER,
-  LASTFM_SUBMISSION_CLIENT,
+  MUSIC_SCROBBLER_PROVIDERS,
+  scrobblerSubmissionClient,
 } from "../scrobbler/scrobbler.constants";
 
 /** Cached analytics DTO for now-playing (non-null shape). */
@@ -56,7 +56,10 @@ export function playingNowSource(meta: {
   submissionClient?: string | null;
   musicService?: string | null;
 }): string | null {
-  if (meta.submissionClient === LASTFM_SUBMISSION_CLIENT) return LASTFM_PROVIDER;
+  const native = MUSIC_SCROBBLER_PROVIDERS.find(
+    (provider) => meta.submissionClient === scrobblerSubmissionClient(provider),
+  );
+  if (native) return native;
   return meta.submissionClient?.trim() || meta.musicService?.trim() || null;
 }
 
