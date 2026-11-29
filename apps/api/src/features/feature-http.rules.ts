@@ -24,7 +24,13 @@ const SCROBBLER_PREFIX = "/v1/music/scrobbler";
 function scrobblerRoute(path: string): FeatureHttpRequirement | null {
   if (path !== SCROBBLER_PREFIX && !path.startsWith(`${SCROBBLER_PREFIX}/`)) return null;
   const [first, second] = path.slice(SCROBBLER_PREFIX.length + 1).split("/");
-  const segment = first === "callback" ? second : first;
+  const raw = first === "callback" ? second : first;
+  let segment = raw;
+  try {
+    segment = raw === undefined ? raw : decodeURIComponent(raw);
+  } catch {
+    segment = raw;
+  }
   const provider = ScrobblerConnectProviderSchema.safeParse(segment);
   if (provider.success) {
     return { domain: "music", source: SCROBBLER_PROVIDER_FLAGS[provider.data] };

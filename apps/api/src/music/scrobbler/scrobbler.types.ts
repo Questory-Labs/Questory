@@ -22,13 +22,14 @@ export type SourceConn = {
 
 export type ScrobbleObservation =
   | { kind: "playing_now"; meta: IncomingListenMeta }
-  | { kind: "listen"; meta: IncomingListenMeta };
+  | { kind: "listen"; meta: IncomingListenMeta; forwardedMarker?: boolean };
 
 export type ScrobblePollResult = {
   observations: ScrobbleObservation[];
   nextCursor?: string | null;
   authFailed?: boolean;
   error?: string | null;
+  playingNowUnknown?: boolean;
 };
 
 export interface ScrobbleSource {

@@ -136,7 +136,54 @@ describe("ScrobblerLoop", () => {
     expect(forwardedEchoes).toHaveBeenCalledWith("u1", "lastfm", [echoed, fresh]);
     expect(upsertListen).toHaveBeenCalledTimes(1);
     expect(upsertListen.mock.calls[0][1].trackName).toBe("Help!");
-    expect(updatePoll).toHaveBeenCalledWith("c1", expect.objectContaining({ syncCursor: "2" }));
+    expect(updatePoll).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({ syncCursor: "2" }),
+      "sk",
+    );
+  });
+
+  it("checks Questory-marked listens against local records in import mode", async () => {
+    const marked = new Date("2026-11-01T00:00:00Z");
+    const other = new Date("2026-11-01T00:05:00Z");
+    get.mockResolvedValue(conn({ mode: "import" }));
+    poll.mockResolvedValue({
+      observations: [
+        {
+          kind: "listen",
+          forwardedMarker: true,
+          meta: { artistName: "A", trackName: "Echo", listenedAt: marked, listenType: "single" },
+        },
+        {
+          kind: "listen",
+          forwardedMarker: true,
+          meta: { artistName: "A", trackName: "Elsewhere", listenedAt: other, listenType: "single" },
+        },
+      ],
+      nextCursor: "2",
+    });
+    forwardedEchoes.mockResolvedValue(new Set([marked.getTime()]));
+    await loop.pollNow("u1", "lastfm");
+    expect(forwardedEchoes).toHaveBeenCalledWith("u1", "lastfm", [marked, other]);
+    expect(upsertListen).toHaveBeenCalledTimes(1);
+    expect(upsertListen.mock.calls[0][1].trackName).toBe("Elsewhere");
+  });
+
+  it("keeps playing-now when the source could not read it", async () => {
+    get.mockResolvedValue(conn({ mode: "import" }));
+    poll.mockResolvedValue({
+      observations: [
+        {
+          kind: "listen",
+          meta: { artistName: "A", trackName: "B", listenedAt: new Date(), listenType: "single" },
+        },
+      ],
+      nextCursor: "2",
+      playingNowUnknown: true,
+    });
+    await loop.pollNow("u1", "lastfm");
+    expect(upsertListen).toHaveBeenCalledTimes(1);
+    expect(clear).not.toHaveBeenCalled();
   });
 
   it("does not look up echoes for import-only connections", async () => {
@@ -164,9 +211,11 @@ describe("ScrobblerLoop", () => {
     });
     await loop.tick();
     expect(upsertListen).not.toHaveBeenCalled();
-    expect(updatePoll).toHaveBeenCalledWith("c1", {
-      lastError: SCROBBLER_AUTH_FAILED,
-    });
+    expect(updatePoll).toHaveBeenCalledWith(
+      "c1",
+      { lastError: SCROBBLER_AUTH_FAILED },
+      "sk",
+    );
   });
 
   it("enqueues due polls instead of fetching when a queue is attached", async () => {

@@ -9,12 +9,23 @@ function str(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+const MAX_DURATION_MS = 2_147_483_647;
+
+function validMs(ms: number): number | null {
+  const rounded = Math.round(ms);
+  return Number.isInteger(rounded) && rounded > 0 && rounded <= MAX_DURATION_MS
+    ? rounded
+    : null;
+}
+
 function durationMs(info: Record<string, unknown>): number | null {
-  const ms = Number(info.duration_ms);
-  if (Number.isFinite(ms) && ms > 0) return Math.round(ms);
-  const seconds = Number(info.duration);
-  if (Number.isFinite(seconds) && seconds > 0) return Math.round(seconds * 1000);
-  return null;
+  return validMs(Number(info.duration_ms)) ?? validMs(Number(info.duration) * 1000);
+}
+
+export function remoteListenedAt(listen: RemoteListen): number | null {
+  const ts = Number(listen.listened_at);
+  if (!Number.isFinite(ts) || ts <= 0) return null;
+  return Number.isNaN(new Date(ts * 1000).getTime()) ? null : ts;
 }
 
 export function isQuestoryForwarded(listen: RemoteListen): boolean {
@@ -33,8 +44,8 @@ export function mapRemoteListen(
 
   let listenedAt = new Date();
   if (kind === "listen") {
-    const ts = Number(listen.listened_at);
-    if (!Number.isFinite(ts) || ts <= 0) return null;
+    const ts = remoteListenedAt(listen);
+    if (ts === null) return null;
     listenedAt = new Date(ts * 1000);
   }
 

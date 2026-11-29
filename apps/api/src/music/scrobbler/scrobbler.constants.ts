@@ -26,6 +26,7 @@ export const LIBREFM_AUTH_URL = "https://libre.fm/api/auth/";
 export const LISTENBRAINZ_POLL_INTERVAL_MS = 60_000;
 export const LISTENBRAINZ_MAX_RPS = 2;
 export const LISTENBRAINZ_PAGE_COUNT = 100;
+export const LISTENBRAINZ_MAX_PAGE_COUNT = 1000;
 export const LISTENBRAINZ_SUBMIT_BATCH = 100;
 export const AUDIOSCROBBLER_SCROBBLE_BATCH = 50;
 export const SCROBBLER_HTTP_TIMEOUT_MS = 15_000;
@@ -54,8 +55,8 @@ export function scrobblerAuthCacheKey(provider: string, token: string): string {
   return `scrobbler:${provider}:auth:${token}`;
 }
 
-export function scrobblerModeCacheKey(provider: string, userId: string): string {
-  return `scrobbler:${provider}:mode:${userId}`;
+export function lastFmModeCacheKey(token: string): string {
+  return `scrobbler:lastfm:mode:${token}`;
 }
 
 export function scrobblerPendingCacheKey(provider: string, userId: string): string {

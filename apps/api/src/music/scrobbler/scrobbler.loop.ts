@@ -314,17 +314,27 @@ export class ScrobblerLoop implements OnModuleInit, OnModuleDestroy {
       const session = await source.ensureSession(conn);
       const result = await source.poll(session);
       if (result.authFailed) {
-        await this.connections.updatePoll(conn.id, {
-          lastError: SCROBBLER_AUTH_FAILED,
-        });
+        await this.connections.updatePoll(
+          conn.id,
+          { lastError: SCROBBLER_AUTH_FAILED },
+          session.accessToken,
+        );
         return;
       }
-      await this.apply(conn.userId, await this.withoutEchoes(conn, result.observations));
-      await this.connections.updatePoll(conn.id, {
-        syncCursor: result.nextCursor ?? conn.syncCursor,
-        lastSyncedAt: new Date(),
-        lastError: result.error ?? null,
-      });
+      await this.apply(
+        conn.userId,
+        await this.withoutEchoes(conn, result.observations),
+        result.playingNowUnknown === true,
+      );
+      await this.connections.updatePoll(
+        conn.id,
+        {
+          syncCursor: result.nextCursor ?? conn.syncCursor,
+          lastSyncedAt: new Date(),
+          lastError: result.error ?? null,
+        },
+        session.accessToken,
+      );
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.warn(
@@ -337,20 +347,22 @@ export class ScrobblerLoop implements OnModuleInit, OnModuleDestroy {
     conn: SourceConn,
     observations: ScrobbleObservation[],
   ): Promise<ScrobbleObservation[]> {
-    if (!modeForwards(conn.mode)) return observations;
-    const times = observations
-      .filter((obs) => obs.kind === "listen")
-      .map((obs) => obs.meta.listenedAt);
+    const forwarding = modeForwards(conn.mode);
+    const candidate = (obs: ScrobbleObservation) =>
+      obs.kind === "listen" && (forwarding || obs.forwardedMarker === true);
+    const times = observations.filter(candidate).map((obs) => obs.meta.listenedAt);
+    if (!times.length) return observations;
     const echoes = await this.connections.forwardedEchoes(conn.userId, conn.provider, times);
     if (!echoes.size) return observations;
     return observations.filter(
-      (obs) => obs.kind !== "listen" || !echoes.has(obs.meta.listenedAt.getTime()),
+      (obs) => !candidate(obs) || !echoes.has(obs.meta.listenedAt.getTime()),
     );
   }
 
   private async apply(
     userId: string,
     observations: ScrobbleObservation[],
+    playingNowUnknown = false,
   ): Promise<void> {
     let hadListen = false;
     let playing: ScrobbleObservation | undefined;
@@ -371,7 +383,7 @@ export class ScrobblerLoop implements OnModuleInit, OnModuleDestroy {
         await this.playingNow.submit(userId, playing.meta);
         this.playingFp.set(fpKey, fp);
       }
-    } else if (hadListen || this.playingFp.has(fpKey)) {
+    } else if (!playingNowUnknown && (hadListen || this.playingFp.has(fpKey))) {
       await this.playingNow.clear(userId);
       this.playingFp.delete(fpKey);
     }

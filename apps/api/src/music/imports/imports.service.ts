@@ -279,6 +279,7 @@ export class ImportsService implements OnModuleInit {
     stagingDir: string,
     fileName: string,
   ) {
+    const forward = this.forwarder.buffer(userId, { importSource: source });
     try {
       const listens = await parseImportInWorker(source, stagedPath);
       const total = listens.length;
@@ -292,7 +293,6 @@ export class ImportsService implements OnModuleInit {
       const cache = createImportEntityCache();
       /** Track ids already evaluated for enrichment this job (enqueue or skip). */
       const enrichmentChecked = new Set<string>();
-      const forward = this.forwarder.buffer(userId, { importSource: source });
 
       for (let i = 0; i < listens.length; i += 1) {
         const item = listens[i];
@@ -364,6 +364,7 @@ export class ImportsService implements OnModuleInit {
       );
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      await forward.flush().catch(() => {});
       await this.prisma.importJob.update({
         where: { id: jobId },
         data: {

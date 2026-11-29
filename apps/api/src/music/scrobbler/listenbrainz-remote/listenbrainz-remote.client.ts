@@ -102,13 +102,16 @@ export class ListenBrainzRemoteClient {
       endpoint,
       "1/validate-token",
     );
-    return data.valid && data.user_name ? data.user_name : null;
+    return data.valid === true && typeof data.user_name === "string" && data.user_name.trim()
+      ? data.user_name
+      : null;
   }
 
   async getListens(
     endpoint: ListenBrainzEndpoint,
     user: string,
     minTs: number,
+    count: number = LISTENBRAINZ_PAGE_COUNT,
   ): Promise<RemoteListen[]> {
     const data = await this.request<{ payload?: { listens?: RemoteListen[] } }>(
       endpoint,
@@ -116,7 +119,7 @@ export class ListenBrainzRemoteClient {
       {
         query: {
           min_ts: String(minTs),
-          count: String(LISTENBRAINZ_PAGE_COUNT),
+          count: String(count),
         },
       },
     );

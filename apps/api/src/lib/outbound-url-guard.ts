@@ -158,7 +158,14 @@ function pinnedRequest(
       target.url,
       {
         method: init.method,
-        headers: init.headers,
+        headers: {
+          ...Object.fromEntries(
+            Object.entries(init.headers ?? {}).filter(
+              ([name]) => name.toLowerCase() !== "accept-encoding",
+            ),
+          ),
+          "accept-encoding": "identity",
+        },
         signal: init.signal,
         ...(target.addresses ? { lookup: pinnedLookup(target.addresses) } : {}),
       },

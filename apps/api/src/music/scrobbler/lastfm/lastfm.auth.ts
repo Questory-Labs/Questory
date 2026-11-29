@@ -15,7 +15,7 @@ import {
   SCROBBLER_AUTH_TOKEN_TTL_SECONDS,
   lastFmAuthCacheKey,
   lastFmPendingCacheKey,
-  scrobblerModeCacheKey,
+  lastFmModeCacheKey,
 } from "../scrobbler.constants";
 import { ScrobblerConnections } from "../scrobbler.connections";
 import { ScrobblerLoop } from "../scrobbler.loop";
@@ -56,12 +56,12 @@ export class LastFmAuth {
     );
     if (mode) {
       await this.cache.setJson(
-        scrobblerModeCacheKey(LASTFM_PROVIDER, userId),
+        lastFmModeCacheKey(token),
         mode,
         SCROBBLER_AUTH_TOKEN_TTL_SECONDS,
       );
     } else {
-      await this.cache.del(scrobblerModeCacheKey(LASTFM_PROVIDER, userId));
+      await this.cache.del(lastFmModeCacheKey(token));
     }
     // Last.fm only redirects if `cb` matches the API-account Callback URL exactly.
     // Extra query params (e.g. state) make it show "close your browser" instead.
@@ -82,7 +82,7 @@ export class LastFmAuth {
     if (!sessionKey || !username) {
       throw new BadRequestException("Last.fm session exchange failed");
     }
-    const mode = await this.pendingMode(userId);
+    const mode = await this.pendingMode(token);
     await this.connections.upsert({
       userId,
       provider: LASTFM_PROVIDER,
@@ -92,7 +92,7 @@ export class LastFmAuth {
     });
     await this.cache.del(lastFmAuthCacheKey(token));
     await this.cache.del(lastFmPendingCacheKey(userId));
-    await this.cache.del(scrobblerModeCacheKey(LASTFM_PROVIDER, userId));
+    await this.cache.del(lastFmModeCacheKey(token));
     if (modeImports(mode)) {
       void this.loop.pollNow(userId, LASTFM_PROVIDER).catch((err) =>
         this.logger.warn(
@@ -117,10 +117,8 @@ export class LastFmAuth {
     return this.connections.lastFmStatus(userId);
   }
 
-  private async pendingMode(userId: string): Promise<ScrobblerMode | undefined> {
-    const raw = await this.cache.getJson<string>(
-      scrobblerModeCacheKey(LASTFM_PROVIDER, userId),
-    );
+  private async pendingMode(token: string): Promise<ScrobblerMode | undefined> {
+    const raw = await this.cache.getJson<string>(lastFmModeCacheKey(token));
     const parsed = ScrobblerModeSchema.safeParse(raw);
     return parsed.success ? parsed.data : undefined;
   }

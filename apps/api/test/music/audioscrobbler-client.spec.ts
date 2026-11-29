@@ -95,6 +95,26 @@ describe("AudioscrobblerClient", () => {
       await client.scrobble("sk-1", []);
       expect(providerFetch).not.toHaveBeenCalled();
     });
+
+    it("returns indices the provider ignored for the daily limit", async () => {
+      respond({
+        scrobbles: {
+          scrobble: [
+            { ignoredMessage: { code: "0" } },
+            { ignoredMessage: { code: "5" } },
+            { ignoredMessage: { code: "1" } },
+          ],
+        },
+      });
+      await expect(client.scrobble("sk", [listen, listen, listen])).resolves.toEqual([1]);
+    });
+
+    it("handles a single scrobble object response", async () => {
+      respond({ scrobbles: { scrobble: { ignoredMessage: { code: "5" } } } });
+      await expect(client.scrobble("sk", [listen])).resolves.toEqual([0]);
+      respond({ scrobbles: { scrobble: { ignoredMessage: { code: "0" } } } });
+      await expect(client.scrobble("sk", [listen])).resolves.toEqual([]);
+    });
   });
 
   describe("updateNowPlaying", () => {

@@ -128,7 +128,7 @@ describe("AudioscrobblerAuth", () => {
         credentials: { apiKey: "ck", apiSecret: "cs" },
       });
       const raw = store.get(scrobblerAuthCacheKey("lastfm_custom", "ctok")) as string;
-      expect(raw).not.toContain("cs");
+      expect(raw.startsWith("enc:v1:")).toBe(true);
     });
 
     it("honours an explicit custom auth URL", async () => {

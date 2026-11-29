@@ -29,6 +29,7 @@ describe("matchFeatureRoute", () => {
     ["/v1/music/scrobbler/listenbrainz_custom/connect", "customScrobblers"],
     ["/v1/music/scrobbler/callback/librefm", "librefm"],
     ["/v1/music/scrobbler/callback/lastfm_custom", "customScrobblers"],
+    ["/v1/music/scrobbler/%6Castfm/authorize", "lastfm"],
   ])("gates scrobbler route %s on its provider flag", (path, source) => {
     expect(matchFeatureRoute(path)).toEqual({ domain: "music", source });
   });
@@ -38,6 +39,7 @@ describe("matchFeatureRoute", () => {
     "/v1/music/scrobbler/status",
     "/v1/music/scrobbler/mode",
     "/v1/music/scrobbler/callback/unknown",
+    "/v1/music/scrobbler/%E0%A4%A/authorize",
   ])("gates provider-neutral scrobbler route %s by domain only", (path) => {
     expect(matchFeatureRoute(path)).toEqual({ domain: "music" });
   });

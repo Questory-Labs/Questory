@@ -30,8 +30,8 @@ export class ScrobbleTargets {
       : AUDIOSCROBBLER_SCROBBLE_BATCH;
   }
 
-  async submit(conn: SourceConn, listens: ForwardListen[]): Promise<void> {
-    if (!listens.length) return;
+  async submit(conn: SourceConn, listens: ForwardListen[]): Promise<number[]> {
+    if (!listens.length) return [];
     if (isListenBrainzProvider(conn.provider)) {
       const endpoint = this.endpoints.listenbrainz(conn);
       if (!endpoint) throw new ScrobbleForwardError(MISSING_CREDENTIALS, true);
@@ -40,9 +40,9 @@ export class ScrobbleTargets {
         listens.length === 1 ? "single" : "import",
         listens,
       );
-      return;
+      return [];
     }
-    await this.audioscrobbler(conn, (client, sk) => client.scrobble(sk, listens));
+    return this.audioscrobbler(conn, (client, sk) => client.scrobble(sk, listens));
   }
 
   async nowPlaying(conn: SourceConn, listen: ForwardListen): Promise<void> {
@@ -55,20 +55,20 @@ export class ScrobbleTargets {
     await this.audioscrobbler(conn, (client, sk) => client.updateNowPlaying(sk, listen));
   }
 
-  private async audioscrobbler(
+  private async audioscrobbler<T>(
     conn: SourceConn,
     send: (
       client: NonNullable<ReturnType<ScrobblerEndpoints["audioscrobbler"]>>,
       sk: string,
-    ) => Promise<void>,
-  ): Promise<void> {
+    ) => Promise<T>,
+  ): Promise<T> {
     if (!isAudioscrobblerProvider(conn.provider)) {
       throw new ScrobbleForwardError(`unsupported provider ${conn.provider}`);
     }
     const client = this.endpoints.audioscrobbler(conn);
     if (!client) throw new ScrobbleForwardError(MISSING_CREDENTIALS, true);
     try {
-      await send(client, this.connections.sessionKey(conn));
+      return await send(client, this.connections.sessionKey(conn));
     } catch (err) {
       if (err instanceof LastFmApiError) {
         throw new ScrobbleForwardError(err.message, err.authFailed);

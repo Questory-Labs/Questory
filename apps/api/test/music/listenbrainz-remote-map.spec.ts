@@ -21,6 +21,28 @@ describe("isQuestoryForwarded", () => {
 });
 
 describe("mapRemoteListen", () => {
+  it.each([
+    [{ duration_ms: 3e9 }, null],
+    [{ duration_ms: 0.4 }, null],
+    [{ duration_ms: -5 }, null],
+    [{ duration: 3e6 }, null],
+    [{ duration_ms: 3e9, duration: 200 }, 200_000],
+    [{ duration_ms: 2_147_483_647 }, 2_147_483_647],
+  ])("validates rounded duration %o → %s", (info, expected) => {
+    const out = mapRemoteListen(
+      { listened_at: 1_700_000_000, track_metadata: { artist_name: "A", track_name: "T", additional_info: info } },
+      "listen",
+      "listenbrainz",
+    );
+    expect(out?.durationMs).toBe(expected);
+  });
+
+  it("rejects a listen whose timestamp is not a valid date", () => {
+    expect(
+      mapRemoteListen({ listened_at: 1e20, track_metadata: { artist_name: "A", track_name: "T" } }, "listen", "listenbrainz"),
+    ).toBeNull();
+  });
+
   const base = {
     listened_at: 1_700_000_000,
     track_metadata: {

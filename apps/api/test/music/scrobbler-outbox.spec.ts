@@ -148,6 +148,13 @@ describe("ScrobbleOutboxDrain", () => {
   it("skips rows whose connection no longer exists", async () => {
     byId.mockResolvedValue(null);
     findMany.mockResolvedValue([row("r1")]);
+    await drain.drain(NOW);
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("skips connections no longer in a forwarding mode", async () => {
+    byId.mockResolvedValue({ ...conn("c1"), mode: "import" });
+    findMany.mockResolvedValue([row("r1")]);
     await expect(drain.drain(NOW)).resolves.toBe(0);
     expect(submit).not.toHaveBeenCalled();
   });
@@ -171,6 +178,19 @@ describe("ScrobbleOutboxDrain", () => {
     await drain.drain(NOW);
     expect(submit).not.toHaveBeenCalled();
     expect(recordForward).not.toHaveBeenCalled();
+  });
+
+  it("deletes only accepted rows and retries ones the provider deferred", async () => {
+    batchSize.mockReturnValue(3);
+    submit.mockResolvedValueOnce([1]);
+    findMany.mockResolvedValue([row("r1", "c1", 0), row("r2", "c1", 0), row("r3", "c1", 0)]);
+    await expect(drain.drain(NOW)).resolves.toBe(2);
+    expect(deleteMany).toHaveBeenCalledWith({ where: { id: { in: ["r1", "r3"] } } });
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ["r2"] } },
+      data: expect.objectContaining({ attempts: 1 }),
+    });
+    expect(deleteMany).not.toHaveBeenCalledWith({ where: { id: { in: ["r2"] } } });
   });
 
   it("increments attempts with backoff on transient failure and stops the connection", async () => {

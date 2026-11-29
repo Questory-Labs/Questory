@@ -72,12 +72,14 @@ const formReady = (provider: ScrobblerConnectProvider, fields: Fields) => {
 
 export const ScrobblerConnectForm = ({
   providers,
+  initialMode = SCROBBLER_MODE_OPTIONS[0].value,
 }: {
   providers: ScrobblerConnectProvider[];
+  initialMode?: ScrobblerMode;
 }) => {
   const store = useStore();
   const [provider, setProvider] = useState<ScrobblerConnectProvider>(providers[0]);
-  const [mode, setMode] = useState<ScrobblerMode>(SCROBBLER_MODE_OPTIONS[0].value);
+  const [mode, setMode] = useState<ScrobblerMode>(initialMode);
   const [fields, setFields] = useState<Fields>(EMPTY_FIELDS);
   const [error, setError] = useState<string | null>(null);
   const label = SCROBBLER_PROVIDER_LABELS[provider];
@@ -113,7 +115,10 @@ export const ScrobblerConnectForm = ({
       placeholder={required ? text : `${text} (optional)`}
       className="field min-w-0 flex-[1_1_220px]"
       value={fields[key]}
-      onChange={(e) => setFields((prev) => ({ ...prev, [key]: e.target.value }))}
+      onChange={(e) => {
+        setError(null);
+        setFields((prev) => ({ ...prev, [key]: e.target.value }));
+      }}
       autoComplete="off"
     />
   );
@@ -127,6 +132,7 @@ export const ScrobblerConnectForm = ({
           notifyDemoBlocked();
           return;
         }
+        setError(null);
         connect.submit();
       }}
     >

@@ -170,6 +170,27 @@ describe("ListenBrainzService", () => {
   });
 
   describe("forwarding", () => {
+    it("still forwards earlier listens when a later upsert fails", async () => {
+      upsertListen
+        .mockImplementationOnce(async (_u: string, meta: object) => ({
+          created: true,
+          listen: { id: "l1" },
+          track: { id: "t1" },
+          meta,
+        }))
+        .mockRejectedValueOnce(new Error("db down"));
+      await expect(
+        service.submitListens("u1", {
+          listen_type: "import",
+          payload: [item(), item({ track_name: "B" })],
+        }),
+      ).rejects.toThrow("db down");
+      expect(forwarder.enqueue).toHaveBeenCalledTimes(1);
+      expect(forwarder.enqueue.mock.calls[0][1]).toEqual([
+        expect.objectContaining({ listenId: "l1" }),
+      ]);
+    });
+
     it("forwards only newly created listens", async () => {
       upsertListen
         .mockImplementationOnce(async (_u: string, meta: object) => ({

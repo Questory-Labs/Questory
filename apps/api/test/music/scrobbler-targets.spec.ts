@@ -105,6 +105,12 @@ describe("ScrobbleTargets", () => {
     expect(scrobble).toHaveBeenCalledWith("session-key", batch);
   });
 
+  it("returns the audioscrobbler retry indices and none for ListenBrainz", async () => {
+    scrobble.mockResolvedValue([1]);
+    await expect(targets.submit(conn({ provider: "librefm" }), [listen(1), listen(2)])).resolves.toEqual([1]);
+    await expect(targets.submit(conn({ provider: "listenbrainz" }), [listen()])).resolves.toEqual([]);
+  });
+
   it("raises an auth-failed error when audioscrobbler credentials are missing", async () => {
     endpoints.audioscrobbler.mockReturnValue(null);
     const err = await targets

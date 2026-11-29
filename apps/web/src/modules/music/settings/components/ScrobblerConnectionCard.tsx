@@ -54,6 +54,7 @@ const ingestNote = (mode: ScrobblerMode) =>
 export const ScrobblerConnectionCard = () => {
   const store = useStore();
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
   const [modeError, setModeError] = useState<string | null>(null);
 
   const status = useResource({
@@ -118,6 +119,9 @@ export const ScrobblerConnectionCard = () => {
   const label = SCROBBLER_PROVIDER_LABELS[active.provider];
   const problem = active.lastError ?? active.forwardError;
   const others = providers.filter((provider) => provider !== active.provider);
+  const canReauthorize =
+    (active.lastError === "auth_failed" || active.forwardError === "auth_failed") &&
+    providers.includes(active.provider);
 
   return (
     <>
@@ -160,9 +164,21 @@ export const ScrobblerConnectionCard = () => {
             </p>
           ) : null}
         </div>
-        <Button variant="ghost-danger" onClick={() => setConfirmDisconnect(true)}>
-          Disconnect
-        </Button>
+        {canReauthorize && reconnecting ? (
+          <div className="mb-3">
+            <ScrobblerConnectForm providers={[active.provider]} initialMode={active.mode} />
+          </div>
+        ) : null}
+        <div className="flex flex-wrap gap-2">
+          {canReauthorize && !reconnecting ? (
+            <Button variant="secondary" onClick={() => setReconnecting(true)}>
+              Reconnect
+            </Button>
+          ) : null}
+          <Button variant="ghost-danger" onClick={() => setConfirmDisconnect(true)}>
+            Disconnect
+          </Button>
+        </div>
         {others.length ? (
           <p className="mt-3 text-xs text-[var(--muted)]">
             Disconnect {label} first to use {others.map((p) => SCROBBLER_PROVIDER_LABELS[p]).join(", ")}.

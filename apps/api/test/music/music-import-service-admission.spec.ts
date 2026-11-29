@@ -39,6 +39,7 @@ describe("ImportsService admission and error exposure", () => {
       { enqueueIncompleteCatalog: vi.fn().mockResolvedValue(0) } as never,
       { findById: vi.fn().mockResolvedValue({ id: "u-1" }) } as never,
       { assertSourceEnabled: vi.fn() } as never,
+      { buffer: () => ({ push: async () => {}, flush: async () => {} }) } as never,
     );
     return { service, importJob, $transaction };
   };

@@ -2,6 +2,7 @@ import { Injectable, Logger } from "@nestjs/common";
 import {
   SCROBBLER_CONNECT_PROVIDERS,
   SCROBBLER_PROVIDER_FLAGS,
+  modeForwards,
 } from "@questorylabs/shared";
 import { CacheService } from "../../cache/cache.service";
 import { FeatureFlagsService } from "../../features/feature-flags.service";
@@ -25,6 +26,7 @@ import {
 } from "./scrobbler.types";
 
 const FORWARD_MODES = ["forward", "both"];
+const RETRY_LATER_MESSAGE = "scrobbler deferred listens (daily limit)";
 
 type OutboxRow = {
   id: string;
@@ -104,7 +106,7 @@ export class ScrobbleOutboxDrain {
     now: Date,
   ): Promise<number> {
     const conn = await this.connections.byId(connectionId);
-    if (!conn) return 0;
+    if (!conn || !modeForwards(conn.mode)) return 0;
     const valid: Array<{ row: OutboxRow; listen: ForwardListen }> = [];
     const invalid: string[] = [];
     for (const row of rows) {
@@ -121,16 +123,27 @@ export class ScrobbleOutboxDrain {
     let errorRecorded = false;
     for (let i = 0; i < valid.length; i += size) {
       const chunk = valid.slice(i, i + size);
+      let retry: Set<number>;
       try {
-        await this.targets.submit(conn, chunk.map((item) => item.listen));
+        retry = new Set((await this.targets.submit(conn, chunk.map((item) => item.listen))) ?? []);
       } catch (err) {
         errorRecorded = await this.fail(conn, chunk.map((item) => item.row), err, now);
         break;
       }
-      await this.prisma.scrobbleOutbox.deleteMany({
-        where: { id: { in: chunk.map((item) => item.row.id) } },
-      });
-      sent += chunk.length;
+      const done = chunk.filter((_, j) => !retry.has(j));
+      if (done.length) {
+        await this.prisma.scrobbleOutbox.deleteMany({
+          where: { id: { in: done.map((item) => item.row.id) } },
+        });
+        sent += done.length;
+      }
+      if (retry.size) {
+        const deferred = chunk.filter((_, j) => retry.has(j)).map((item) => item.row);
+        errorRecorded =
+          (await this.fail(conn, deferred, new ScrobbleForwardError(RETRY_LATER_MESSAGE), now)) ||
+          errorRecorded;
+        break;
+      }
     }
     if (sent > 0) {
       await this.connections.recordForward(

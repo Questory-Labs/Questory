@@ -4,10 +4,10 @@ import {
   SCROBBLER_AUTH_TOKEN_TTL_SECONDS,
   lastFmAuthCacheKey,
   lastFmPendingCacheKey,
-  scrobblerModeCacheKey,
+  lastFmModeCacheKey,
 } from "../../src/music/scrobbler/scrobbler.constants";
 
-const MODE_KEY = scrobblerModeCacheKey("lastfm", "u1");
+const MODE_KEY = lastFmModeCacheKey("tok");
 
 describe("LastFmAuth mode handling", () => {
   const getToken = vi.fn();
@@ -62,6 +62,15 @@ describe("LastFmAuth mode handling", () => {
     await auth.authorizeUrl("u1");
     expect(setJson).not.toHaveBeenCalledWith(MODE_KEY, expect.anything(), expect.anything());
     expect(del).toHaveBeenCalledWith(MODE_KEY);
+  });
+
+  it("keeps the mode of an earlier pending token when a second flow starts", async () => {
+    getToken.mockResolvedValueOnce({ token: "tok" }).mockResolvedValueOnce({ token: "tok2" });
+    await auth.authorizeUrl("u1", "forward");
+    await auth.authorizeUrl("u1");
+    expect(setJson).toHaveBeenCalledWith(MODE_KEY, "forward", SCROBBLER_AUTH_TOKEN_TTL_SECONDS);
+    expect(del).toHaveBeenCalledWith(lastFmModeCacheKey("tok2"));
+    expect(del).not.toHaveBeenCalledWith(MODE_KEY);
   });
 
   it("refuses to authorize when Last.fm is not configured", async () => {

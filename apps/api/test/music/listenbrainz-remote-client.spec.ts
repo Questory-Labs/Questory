@@ -81,6 +81,12 @@ describe("ListenBrainzRemoteClient", () => {
     it("returns null when user_name is missing", async () => {
       respond({ valid: true });
       await expect(client.validateToken(endpoint)).resolves.toBeNull();
+      respond({ valid: "true", user_name: "rj" });
+      await expect(client.validateToken(endpoint)).resolves.toBeNull();
+      respond({ valid: true, user_name: "   " });
+      await expect(client.validateToken(endpoint)).resolves.toBeNull();
+      respond({ valid: true, user_name: 42 });
+      await expect(client.validateToken(endpoint)).resolves.toBeNull();
     });
   });
 

@@ -110,21 +110,25 @@ export class ListenBrainzService {
 
     let accepted = 0;
     const forward: ForwardItem[] = [];
-    for (const meta of metas) {
-      if (!meta) continue;
-      const result = await this.catalog.upsertListen(userId, meta);
-      if (result.created) forward.push({ listenId: result.listen.id, meta: result.meta });
-      void this.enrichment.enqueueTrack(result.track.id).catch((err: unknown) => {
-        this.logger.warn(
-          `Failed to enqueue enrichment for track ${result.track.id}: ${
-            err instanceof Error ? err.message : String(err)
-          }`,
-        );
-      });
-      accepted += 1;
+    try {
+      for (const meta of metas) {
+        if (!meta) continue;
+        const result = await this.catalog.upsertListen(userId, meta);
+        if (result.created) forward.push({ listenId: result.listen.id, meta: result.meta });
+        void this.enrichment.enqueueTrack(result.track.id).catch((err: unknown) => {
+          this.logger.warn(
+            `Failed to enqueue enrichment for track ${result.track.id}: ${
+              err instanceof Error ? err.message : String(err)
+            }`,
+          );
+        });
+        accepted += 1;
+      }
+    } finally {
+      await this.forwarder
+        .enqueue(userId, forward)
+        .catch((err: unknown) => this.logForwardError(err));
     }
-
-    await this.forwarder.enqueue(userId, forward).catch((err: unknown) => this.logForwardError(err));
 
     // Scrobble received — drop now-playing so the UI does not stick on the track.
     if (listenType === "single" && accepted > 0) {

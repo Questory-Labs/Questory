@@ -59,7 +59,13 @@ describe("fetchPublicUrl", () => {
     const res = await fetchPublicUrl("https://scrobbler.example/2.0/", init({ headers: { a: "b" } }));
     expect(String(callUrl())).toBe("https://scrobbler.example/2.0/");
     expect(callOpts()).toMatchObject({ method: "GET", headers: { a: "b" } });
+    expect(callOpts().headers["accept-encoding"]).toBe("identity");
     await expect(res.json()).resolves.toEqual({});
+  });
+
+  it("forces identity encoding over a caller-provided Accept-Encoding", async () => {
+    await fetchPublicUrl("https://scrobbler.example/", init({ headers: { "Accept-Encoding": "gzip" } }));
+    expect(callOpts().headers).toEqual({ "accept-encoding": "identity" });
   });
 
   it("forwards POST method and body", async () => {

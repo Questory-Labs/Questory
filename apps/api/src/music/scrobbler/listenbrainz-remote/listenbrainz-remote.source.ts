@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { ScrobblerEndpoints } from "../scrobbler-endpoints";
 import {
   LISTENBRAINZ_MAX_RPS,
+  LISTENBRAINZ_MAX_PAGE_COUNT,
   LISTENBRAINZ_PAGE_COUNT,
   LISTENBRAINZ_POLL_INTERVAL_MS,
   SCROBBLER_CATCHUP_LOOKBACK_MS,
@@ -16,8 +17,13 @@ import type {
 import {
   ListenBrainzRemoteClient,
   ListenBrainzRemoteError,
+  type RemoteListen,
 } from "./listenbrainz-remote.client";
-import { isQuestoryForwarded, mapRemoteListen } from "./listenbrainz-remote.map";
+import {
+  isQuestoryForwarded,
+  mapRemoteListen,
+  remoteListenedAt,
+} from "./listenbrainz-remote.map";
 
 export abstract class ListenBrainzRemoteSourceBase implements ScrobbleSource {
   abstract readonly id: MusicScrobblerProviderId;
@@ -48,33 +54,72 @@ export abstract class ListenBrainzRemoteSourceBase implements ScrobbleSource {
       ? prev
       : Math.floor((Date.now() - SCROBBLER_CATCHUP_LOOKBACK_MS) / 1000);
 
+    let listens: RemoteListen[];
     try {
-      const [listens, playing] = await Promise.all([
-        this.client.getListens(endpoint, user, minTs),
-        this.client.getPlayingNow(endpoint, user),
-      ]);
-      const observations: ScrobbleObservation[] = [];
-      let maxTs = minTs;
-      for (const listen of listens) {
-        const ts = Number(listen.listened_at);
-        if (!Number.isFinite(ts) || ts <= minTs) continue;
-        if (ts > maxTs) maxTs = ts;
-        if (isQuestoryForwarded(listen)) continue;
-        const meta = mapRemoteListen(listen, "listen", this.id);
-        if (meta) observations.push({ kind: "listen", meta });
+      listens = await this.client.getListens(endpoint, user, minTs);
+      if (listens.length >= LISTENBRAINZ_PAGE_COUNT && this.stuck(listens, minTs)) {
+        listens = await this.client.getListens(endpoint, user, minTs, LISTENBRAINZ_MAX_PAGE_COUNT);
       }
-      if (playing && !isQuestoryForwarded(playing)) {
-        const meta = mapRemoteListen(playing, "playing_now", this.id);
-        if (meta) observations.push({ kind: "playing_now", meta });
-      }
-      const fullPage = listens.length >= LISTENBRAINZ_PAGE_COUNT && maxTs - 1 > minTs;
-      return { observations, nextCursor: String(fullPage ? maxTs - 1 : maxTs) };
     } catch (err) {
       if (err instanceof ListenBrainzRemoteError && err.authFailed) {
         return { observations: [], authFailed: true, error: err.message };
       }
       throw err;
     }
+
+    let playing: RemoteListen | null = null;
+    let playingNowUnknown = false;
+    try {
+      playing = await this.client.getPlayingNow(endpoint, user);
+    } catch (err) {
+      if (err instanceof ListenBrainzRemoteError && err.authFailed) {
+        return { observations: [], authFailed: true, error: err.message };
+      }
+      playingNowUnknown = true;
+    }
+
+    const observations: ScrobbleObservation[] = [];
+    let maxTs = minTs;
+    for (const listen of listens) {
+      const ts = remoteListenedAt(listen);
+      if (ts === null || ts <= minTs) continue;
+      if (ts > maxTs) maxTs = ts;
+      const meta = mapRemoteListen(listen, "listen", this.id);
+      if (!meta) continue;
+      observations.push(
+        isQuestoryForwarded(listen)
+          ? { kind: "listen", meta, forwardedMarker: true }
+          : { kind: "listen", meta },
+      );
+    }
+    if (playing && !isQuestoryForwarded(playing)) {
+      const meta = mapRemoteListen(playing, "playing_now", this.id);
+      if (meta) observations.push({ kind: "playing_now", meta });
+    }
+    const result: ScrobblePollResult = { observations };
+    if (playingNowUnknown) result.playingNowUnknown = true;
+    if (listens.length >= LISTENBRAINZ_PAGE_COUNT) {
+      if (maxTs - 1 > minTs) {
+        result.nextCursor = String(maxTs - 1);
+      } else if (listens.length >= LISTENBRAINZ_MAX_PAGE_COUNT) {
+        result.nextCursor = String(minTs);
+        result.error = "ListenBrainz page full of same-second listens";
+      } else {
+        result.nextCursor = String(maxTs);
+      }
+    } else {
+      result.nextCursor = String(maxTs);
+    }
+    return result;
+  }
+
+  private stuck(listens: RemoteListen[], minTs: number): boolean {
+    let maxTs = minTs;
+    for (const listen of listens) {
+      const ts = remoteListenedAt(listen);
+      if (ts !== null && ts > maxTs) maxTs = ts;
+    }
+    return maxTs - 1 <= minTs;
   }
 }
 

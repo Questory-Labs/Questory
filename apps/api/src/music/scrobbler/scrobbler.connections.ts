@@ -151,6 +151,22 @@ export class ScrobblerConnections {
             throw new ConflictException(`Disconnect ${label} first`);
           }
         }
+        const previous = await tx.sourceConnection.findUnique({
+          where: {
+            userId_provider: { userId: input.userId, provider: input.provider },
+          },
+          select: { externalUserId: true, baseUrl: true },
+        });
+        const remoteChanged =
+          previous != null &&
+          (previous.externalUserId !== fields.externalUserId ||
+            (previous.baseUrl ?? null) !== fields.baseUrl);
+        const syncCursor =
+          input.syncCursor !== undefined
+            ? { syncCursor: input.syncCursor }
+            : remoteChanged
+              ? { syncCursor: null }
+              : {};
         return tx.sourceConnection.upsert({
           where: {
             userId_provider: { userId: input.userId, provider: input.provider },
@@ -161,12 +177,7 @@ export class ScrobblerConnections {
             syncCursor: input.syncCursor ?? null,
             ...fields,
           },
-          update: {
-            ...fields,
-            ...(input.syncCursor !== undefined
-              ? { syncCursor: input.syncCursor }
-              : {}),
-          },
+          update: { ...fields, ...syncCursor },
         });
       },
       { isolationLevel: "Serializable" },
@@ -191,17 +202,25 @@ export class ScrobblerConnections {
     const key = forwardTargetCacheKey(userId);
     const cached = await this.cache.getJson<{ target: ForwardTarget | null }>(key);
     if (cached) return cached.target;
-    const conn = await this.active(userId);
-    const target =
-      conn && isConnectProvider(conn.provider) && modeForwards(conn.mode)
-        ? {
-            id: conn.id,
-            provider: conn.provider,
-            authFailed: conn.forwardError === SCROBBLER_AUTH_FAILED,
-          }
-        : null;
+    const target = await this.computeForwardTarget(userId);
     await this.cache.setJson(key, { target }, FORWARD_TARGET_CACHE_TTL_SECONDS);
+    const current = await this.computeForwardTarget(userId);
+    if (JSON.stringify(current) !== JSON.stringify(target)) {
+      await this.cache.del(key);
+      return current;
+    }
     return target;
+  }
+
+  private async computeForwardTarget(userId: string): Promise<ForwardTarget | null> {
+    const conn = await this.active(userId);
+    return conn && isConnectProvider(conn.provider) && modeForwards(conn.mode)
+      ? {
+          id: conn.id,
+          provider: conn.provider,
+          authFailed: conn.forwardError === SCROBBLER_AUTH_FAILED,
+        }
+      : null;
   }
 
   async forwardedEchoes(
@@ -261,12 +280,14 @@ export class ScrobblerConnections {
       lastSyncedAt?: Date | null;
       lastError?: string | null;
     },
-  ) {
-    await this.prisma.sourceConnection.update({
-      where: { id },
+    accessToken?: string,
+  ): Promise<boolean> {
+    const result = await this.prisma.sourceConnection.updateMany({
+      where: accessToken === undefined ? { id } : { id, accessToken },
       data,
     });
     await this.cache.del(LIST_CACHE_KEY);
+    return result.count > 0;
   }
 
   async disconnect(userId: string, provider: MusicScrobblerProviderId) {

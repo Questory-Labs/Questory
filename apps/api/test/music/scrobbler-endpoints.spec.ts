@@ -155,6 +155,17 @@ describe("scrobbler endpoints", () => {
       });
     });
 
+    it("returns null when the stored token cannot be decrypted", () => {
+      expect(
+        endpoints.listenbrainz(conn({ provider: "listenbrainz", accessToken: "enc:v1:garbage" })),
+      ).toBeNull();
+      expect(
+        endpoints.listenbrainz(
+          conn({ provider: "listenbrainz_custom", baseUrl: "https://lb.example", accessToken: "enc:v1:garbage" }),
+        ),
+      ).toBeNull();
+    });
+
     it("returns null for listenbrainz_custom without baseUrl", () => {
       expect(endpoints.listenbrainz(conn({ provider: "listenbrainz_custom" }))).toBeNull();
       expect(

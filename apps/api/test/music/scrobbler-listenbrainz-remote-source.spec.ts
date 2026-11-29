@@ -126,14 +126,43 @@ describe("ListenBrainz remote sources", () => {
     expect(first.meta.submissionClient).toBe("questory_listenbrainz");
   });
 
-  it("skips Questory-forwarded listens but still advances the cursor", async () => {
+  it("flags Questory-marked listens for the echo check instead of dropping them", async () => {
     getListens.mockResolvedValue([
       listen(2000, "Mine", QUESTORY_FORWARD_CLIENT),
       listen(1500, "Theirs"),
     ]);
     const result = await source.poll(conn({ syncCursor: "1000" }));
-    expect(result.observations.map((o) => o.meta.trackName)).toEqual(["Theirs"]);
+    expect(result.observations.map((o) => [o.meta.trackName, "forwardedMarker" in o])).toEqual([
+      ["Mine", true],
+      ["Theirs", false],
+    ]);
     expect(result.nextCursor).toBe("2000");
+  });
+
+  it("refetches a larger page when a full page is one incomplete second", async () => {
+    const small = Array.from({ length: 100 }, (_, i) => listen(1001, `T${i}`));
+    const big = Array.from({ length: 150 }, (_, i) => listen(1001, `T${i}`));
+    getListens.mockResolvedValueOnce(small).mockResolvedValueOnce(big);
+    const result = await source.poll(conn({ syncCursor: "1000" }));
+    expect(getListens).toHaveBeenLastCalledWith(ENDPOINT, "rj", 1000, 1000);
+    expect(result.observations).toHaveLength(150);
+    expect(result.nextCursor).toBe("1001");
+    expect(result.error).toBeUndefined();
+  });
+
+  it("holds the cursor and reports an error when even the largest page is one second", async () => {
+    const page = (n: number) => Array.from({ length: n }, (_, i) => listen(1001, `T${i}`));
+    getListens.mockResolvedValueOnce(page(100)).mockResolvedValueOnce(page(1000));
+    const result = await source.poll(conn({ syncCursor: "1000" }));
+    expect(result.nextCursor).toBe("1000");
+    expect(result.error).toMatch(/same-second/);
+  });
+
+  it("ignores listens whose timestamp is not a valid date", async () => {
+    getListens.mockResolvedValue([listen(1e20), listen(1100)]);
+    const result = await source.poll(conn({ syncCursor: "1000" }));
+    expect(result.observations).toHaveLength(1);
+    expect(result.nextCursor).toBe("1100");
   });
 
   it("re-reads the newest second after a full page so same-timestamp listens are not skipped", async () => {
@@ -207,8 +236,17 @@ describe("ListenBrainz remote sources", () => {
     await expect(source.poll(conn())).rejects.toThrow("boom");
   });
 
-  it("rethrows unexpected errors", async () => {
-    getPlayingNow.mockRejectedValue(new Error("network"));
+  it("rethrows unexpected listen errors", async () => {
+    getListens.mockRejectedValue(new Error("network"));
     await expect(source.poll(conn())).rejects.toThrow("network");
+  });
+
+  it("keeps listens and flags playing-now unknown when only the now-playing read fails", async () => {
+    getListens.mockResolvedValue([listen(1100)]);
+    getPlayingNow.mockRejectedValue(new Error("network"));
+    const result = await source.poll(conn({ syncCursor: "1000" }));
+    expect(result.observations).toHaveLength(1);
+    expect(result.playingNowUnknown).toBe(true);
+    expect(result.nextCursor).toBe("1100");
   });
 });

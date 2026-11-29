@@ -51,6 +51,23 @@ export class LastFmApiError extends Error {
   }
 }
 
+const DAILY_LIMIT_IGNORED_CODE = "5";
+
+type ScrobbleResponseItem = { ignoredMessage?: { code?: string | number } };
+type ScrobbleResponse = {
+  scrobbles?: { scrobble?: ScrobbleResponseItem | ScrobbleResponseItem[] };
+};
+
+function retryableScrobbles(data: ScrobbleResponse): number[] {
+  const raw = data.scrobbles?.scrobble;
+  const items = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  const retry: number[] = [];
+  items.forEach((item, i) => {
+    if (String(item?.ignoredMessage?.code ?? "0") === DAILY_LIMIT_IGNORED_CODE) retry.push(i);
+  });
+  return retry;
+}
+
 function trackParams(listen: ForwardListen, suffix: string): Record<string, string> {
   const params: Record<string, string> = {
     [`artist${suffix}`]: listen.artistName,
@@ -159,13 +176,14 @@ export class AudioscrobblerClient {
     await this.call("track.updateNowPlaying", { sk, ...trackParams(listen, "") }, "POST");
   }
 
-  async scrobble(sk: string, listens: ForwardListen[]): Promise<void> {
-    if (!listens.length) return;
+  async scrobble(sk: string, listens: ForwardListen[]): Promise<number[]> {
+    if (!listens.length) return [];
     const params: Record<string, string> = { sk };
     listens.forEach((listen, i) => {
       Object.assign(params, trackParams(listen, `[${i}]`));
       params[`timestamp[${i}]`] = String(listen.listenedAt);
     });
-    await this.call("track.scrobble", params, "POST");
+    const data = await this.call<ScrobbleResponse>("track.scrobble", params, "POST");
+    return retryableScrobbles(data).filter((i) => i < listens.length);
   }
 }

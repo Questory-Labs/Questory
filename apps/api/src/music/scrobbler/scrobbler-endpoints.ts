@@ -67,18 +67,21 @@ export class ScrobblerEndpoints {
   }
 
   listenbrainz(conn: SourceConn): ListenBrainzEndpoint | null {
+    let baseUrl: string;
+    let guarded: boolean;
     if (conn.provider === "listenbrainz") {
-      return {
-        baseUrl: LISTENBRAINZ_DEFAULT_API,
-        token: decryptSecret(conn.accessToken),
-        guarded: false,
-      };
+      baseUrl = LISTENBRAINZ_DEFAULT_API;
+      guarded = false;
+    } else if (conn.provider === "listenbrainz_custom" && conn.baseUrl) {
+      baseUrl = conn.baseUrl;
+      guarded = true;
+    } else {
+      return null;
     }
-    if (conn.provider !== "listenbrainz_custom" || !conn.baseUrl) return null;
-    return {
-      baseUrl: conn.baseUrl,
-      token: decryptSecret(conn.accessToken),
-      guarded: true,
-    };
+    try {
+      return { baseUrl, token: decryptSecret(conn.accessToken), guarded };
+    } catch {
+      return null;
+    }
   }
 }

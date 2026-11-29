@@ -42,6 +42,7 @@ describe("ScrobblerConnections", () => {
   const tx = {
     sourceConnection: {
       findFirst: vi.fn(),
+      findUnique: vi.fn(),
       upsert: vi.fn(),
     },
   };
@@ -51,6 +52,7 @@ describe("ScrobblerConnections", () => {
       findFirst: vi.fn(),
       count: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
     },
     scrobbleOutbox: { count: vi.fn() },
     listen: { findMany: vi.fn() },
@@ -140,11 +142,50 @@ describe("ScrobblerConnections", () => {
       expect(args.update.credentials).toBeNull();
     });
 
+    it("keeps syncCursor on a same-account token refresh", async () => {
+      tx.sourceConnection.findUnique.mockResolvedValue({ externalUserId: "rj", baseUrl: null });
+      await connections.upsert({ userId: "u1", provider: "listenbrainz", accessToken: "t2", externalUserId: "rj" });
+      const args = tx.sourceConnection.upsert.mock.calls[0][0] as { update: Row };
+      expect(args.update).not.toHaveProperty("syncCursor");
+    });
+
+    it("clears syncCursor when the remote account or server changes", async () => {
+      tx.sourceConnection.findUnique.mockResolvedValue({ externalUserId: "rj", baseUrl: "https://a.example" });
+      await connections.upsert({
+        userId: "u1",
+        provider: "listenbrainz_custom",
+        accessToken: "t",
+        externalUserId: "rj",
+        baseUrl: "https://b.example",
+      });
+      await connections.upsert({ userId: "u1", provider: "listenbrainz", accessToken: "t", externalUserId: "other" });
+      for (const call of tx.sourceConnection.upsert.mock.calls) {
+        expect((call[0] as { update: Row }).update.syncCursor).toBeNull();
+      }
+    });
+
     it("invalidates list, native and forward caches", async () => {
       await connections.upsert({ userId: "u1", provider: "lastfm", accessToken: "sk" });
       expect(cache.del).toHaveBeenCalledWith("scrobbler:connections");
       expect(cache.del).toHaveBeenCalledWith(nativeCacheKey("u1"));
       expect(cache.del).toHaveBeenCalledWith(forwardTargetCacheKey("u1"));
+    });
+  });
+
+  describe("updatePoll", () => {
+    it("writes only while the connection still holds the polled token", async () => {
+      prisma.sourceConnection.updateMany.mockResolvedValueOnce({ count: 0 });
+      await expect(connections.updatePoll("c1", { syncCursor: "9" }, "old")).resolves.toBe(false);
+      expect(prisma.sourceConnection.updateMany).toHaveBeenCalledWith({
+        where: { id: "c1", accessToken: "old" },
+        data: { syncCursor: "9" },
+      });
+      prisma.sourceConnection.updateMany.mockResolvedValueOnce({ count: 1 });
+      await expect(connections.updatePoll("c1", { lastError: null })).resolves.toBe(true);
+      expect(prisma.sourceConnection.updateMany).toHaveBeenLastCalledWith({
+        where: { id: "c1" },
+        data: { lastError: null },
+      });
     });
   });
 
@@ -233,6 +274,14 @@ describe("ScrobblerConnections", () => {
           : null,
       );
       expect(cache.setJson).toHaveBeenCalledWith(forwardTargetCacheKey("u1"), { target }, 30);
+    });
+
+    it("drops a cache write that raced a mode change", async () => {
+      prisma.sourceConnection.findFirst
+        .mockResolvedValueOnce(row({ provider: "listenbrainz", mode: "forward" }))
+        .mockResolvedValueOnce(row({ provider: "listenbrainz", mode: "import" }));
+      await expect(connections.forwardTarget("u1")).resolves.toBeNull();
+      expect(cacheStore.has(forwardTargetCacheKey("u1"))).toBe(false);
     });
 
     it("returns null when nothing is connected", async () => {

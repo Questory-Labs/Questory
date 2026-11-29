@@ -142,6 +142,42 @@ describe("ScrobblerConnectionCard", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Invalid ListenBrainz token");
   });
 
+  it("clears a connect error when a field changes", async () => {
+    routeFetch(status({}, ["listenbrainz"]), {
+      "/scrobbler/listenbrainz/connect": new Error("Invalid ListenBrainz token"),
+    });
+    wrap(<ScrobblerConnectionCard />);
+    fireEvent.change(await screen.findByLabelText("User token"), { target: { value: "bad" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect ListenBrainz" }));
+    await screen.findByRole("alert");
+    fireEvent.change(screen.getByLabelText("User token"), { target: { value: "bad2" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("offers a reconnect form with the current mode when the session expired", async () => {
+    routeFetch(status({ active: active({ mode: "both", lastError: "auth_failed" }) }), {
+      "/scrobbler/listenbrainz/connect": { ok: true },
+    });
+    wrap(<ScrobblerConnectionCard />);
+    fireEvent.click(await screen.findByRole("button", { name: "Reconnect" }));
+    fireEvent.change(screen.getByLabelText("User token"), { target: { value: "new" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect ListenBrainz" }));
+    await waitFor(() =>
+      expect(musicFetch).toHaveBeenCalledWith("/scrobbler/listenbrainz/connect", {
+        method: "POST",
+        body: JSON.stringify({ mode: "both", token: "new" }),
+      }),
+    );
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeInTheDocument();
+  });
+
+  it("hides reconnect for non-auth errors", async () => {
+    routeFetch(status({ active: active({ lastError: "timeout" }) }));
+    wrap(<ScrobblerConnectionCard />);
+    await screen.findByRole("button", { name: "Disconnect" });
+    expect(screen.queryByRole("button", { name: "Reconnect" })).not.toBeInTheDocument();
+  });
+
   it("does not submit in demo mode", async () => {
     vi.mocked(isDemoModeActive).mockReturnValue(true);
     routeFetch(status({}, ["librefm"]));
