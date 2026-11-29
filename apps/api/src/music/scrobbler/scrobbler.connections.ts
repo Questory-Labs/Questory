@@ -51,9 +51,13 @@ export type EchoCandidate = {
 function sameTrack(a: EchoCandidate, b: EchoCandidate): boolean {
   if (a.recordingMbid && b.recordingMbid) return a.recordingMbid === b.recordingMbid;
   return (
-    normalizeName(a.artistName) === normalizeName(b.artistName) ||
+    normalizeName(a.artistName) === normalizeName(b.artistName) &&
     normalizeName(a.trackName) === normalizeName(b.trackName)
   );
+}
+
+function epochSecond(date: Date): number {
+  return Math.floor(date.getTime() / 1000);
 }
 
 function isConnectProvider(provider: string): provider is ScrobblerConnectProvider {
@@ -249,8 +253,16 @@ export class ScrobblerConnections {
     const rows = await this.prisma.listen.findMany({
       where: {
         userId,
-        listenedAt: { in: listens.map((listen) => listen.listenedAt) },
-        OR: [{ submissionClient: null }, { submissionClient: { not: own } }],
+        AND: [
+          {
+            OR: [...new Set(listens.map((listen) => epochSecond(listen.listenedAt)))].map(
+              (sec) => ({
+                listenedAt: { gte: new Date(sec * 1000), lt: new Date((sec + 1) * 1000) },
+              }),
+            ),
+          },
+          { OR: [{ submissionClient: null }, { submissionClient: { not: own } }] },
+        ],
       },
       select: {
         listenedAt: true,
@@ -259,18 +271,19 @@ export class ScrobblerConnections {
     });
     const byTime = new Map<number, EchoCandidate[]>();
     for (const row of rows) {
-      const list = byTime.get(row.listenedAt.getTime()) ?? [];
+      const key = epochSecond(row.listenedAt);
+      const list = byTime.get(key) ?? [];
       list.push({
         listenedAt: row.listenedAt,
         artistName: row.track.artist.name,
         trackName: row.track.title,
         recordingMbid: row.track.recordingMbid,
       });
-      byTime.set(row.listenedAt.getTime(), list);
+      byTime.set(key, list);
     }
     const echoes = new Set<number>();
     listens.forEach((listen, i) => {
-      const local = byTime.get(listen.listenedAt.getTime());
+      const local = byTime.get(epochSecond(listen.listenedAt));
       if (local?.some((row) => sameTrack(row, listen))) echoes.add(i);
     });
     return echoes;

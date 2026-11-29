@@ -322,8 +322,10 @@ describe("ScrobblerConnections", () => {
       expect(prisma.listen.findMany).toHaveBeenCalledWith({
         where: {
           userId: "u1",
-          listenedAt: { in: [t] },
-          OR: [{ submissionClient: null }, { submissionClient: { not: "questory_lastfm" } }],
+          AND: [
+            { OR: [{ listenedAt: { gte: t, lt: new Date(t.getTime() + 1000) } }] },
+            { OR: [{ submissionClient: null }, { submissionClient: { not: "questory_lastfm" } }] },
+          ],
         },
         select: {
           listenedAt: true,
@@ -344,13 +346,23 @@ describe("ScrobblerConnections", () => {
       expect(echoes).toEqual(new Set([1]));
     });
 
-    it("tolerates a provider correcting the track or artist name", async () => {
-      prisma.listen.findMany.mockResolvedValue([local("Let It Be (Remastered)", "The Beatles")]);
+    it("requires both artist and title to match without MBIDs", async () => {
+      prisma.listen.findMany.mockResolvedValue([local("Let It Be", "The Beatles")]);
+      const echoes = await connections.forwardedEchoes("u1", "lastfm", [
+        remote("Let It Be", "Aretha Franklin"),
+        remote("Help!", "The Beatles"),
+      ]);
+      expect(echoes).toEqual(new Set());
+    });
+
+    it("matches a stored listen with sub-second precision to the forwarded whole second", async () => {
+      prisma.listen.findMany.mockResolvedValue([
+        { ...local("Let It Be", "The Beatles"), listenedAt: new Date(t.getTime() + 734) },
+      ]);
       const echoes = await connections.forwardedEchoes("u1", "lastfm", [
         remote("Let It Be", "The Beatles"),
-        remote("Let It Be (Remastered)", "Beatles"),
       ]);
-      expect(echoes).toEqual(new Set([0, 1]));
+      expect(echoes).toEqual(new Set([0]));
     });
 
     it("decides by recording MBID when both sides have one", async () => {
