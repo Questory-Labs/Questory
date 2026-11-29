@@ -350,13 +350,16 @@ export class ScrobblerLoop implements OnModuleInit, OnModuleDestroy {
     const forwarding = modeForwards(conn.mode);
     const candidate = (obs: ScrobbleObservation) =>
       obs.kind === "listen" && (forwarding || obs.forwardedMarker === true);
-    const times = observations.filter(candidate).map((obs) => obs.meta.listenedAt);
-    if (!times.length) return observations;
-    const echoes = await this.connections.forwardedEchoes(conn.userId, conn.provider, times);
-    if (!echoes.size) return observations;
-    return observations.filter(
-      (obs) => !candidate(obs) || !echoes.has(obs.meta.listenedAt.getTime()),
+    const candidates = observations.filter(candidate);
+    if (!candidates.length) return observations;
+    const echoes = await this.connections.forwardedEchoes(
+      conn.userId,
+      conn.provider,
+      candidates.map((obs) => obs.meta),
     );
+    if (!echoes.size) return observations;
+    const dropped = new Set(candidates.filter((_, i) => echoes.has(i)));
+    return observations.filter((obs) => !dropped.has(obs));
   }
 
   private async apply(

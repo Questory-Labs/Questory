@@ -131,9 +131,12 @@ describe("ScrobblerLoop", () => {
       observations: [listen(echoed, "Let It Be"), listen(fresh, "Help!")],
       nextCursor: "2",
     });
-    forwardedEchoes.mockResolvedValue(new Set([echoed.getTime()]));
+    forwardedEchoes.mockResolvedValue(new Set([0]));
     await loop.pollNow("u1", "lastfm");
-    expect(forwardedEchoes).toHaveBeenCalledWith("u1", "lastfm", [echoed, fresh]);
+    expect(forwardedEchoes).toHaveBeenCalledWith("u1", "lastfm", [
+      expect.objectContaining({ listenedAt: echoed, trackName: "Let It Be" }),
+      expect.objectContaining({ listenedAt: fresh, trackName: "Help!" }),
+    ]);
     expect(upsertListen).toHaveBeenCalledTimes(1);
     expect(upsertListen.mock.calls[0][1].trackName).toBe("Help!");
     expect(updatePoll).toHaveBeenCalledWith(
@@ -162,9 +165,12 @@ describe("ScrobblerLoop", () => {
       ],
       nextCursor: "2",
     });
-    forwardedEchoes.mockResolvedValue(new Set([marked.getTime()]));
+    forwardedEchoes.mockResolvedValue(new Set([0]));
     await loop.pollNow("u1", "lastfm");
-    expect(forwardedEchoes).toHaveBeenCalledWith("u1", "lastfm", [marked, other]);
+    expect(forwardedEchoes).toHaveBeenCalledWith("u1", "lastfm", [
+      expect.objectContaining({ listenedAt: marked, trackName: "Echo" }),
+      expect.objectContaining({ listenedAt: other, trackName: "Elsewhere" }),
+    ]);
     expect(upsertListen).toHaveBeenCalledTimes(1);
     expect(upsertListen.mock.calls[0][1].trackName).toBe("Elsewhere");
   });

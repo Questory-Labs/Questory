@@ -166,7 +166,7 @@ export const ScrobblerConnectionCard = () => {
         </div>
         {canReauthorize && reconnecting ? (
           <div className="mb-3">
-            <ScrobblerConnectForm providers={[active.provider]} initialMode={active.mode} />
+            <ScrobblerConnectForm providers={[active.provider]} fixedMode={active.mode} />
           </div>
         ) : null}
         <div className="flex flex-wrap gap-2">

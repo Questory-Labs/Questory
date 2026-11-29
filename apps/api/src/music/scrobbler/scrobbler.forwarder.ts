@@ -1,5 +1,9 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { SCROBBLER_PROVIDER_FLAGS, type ScrobblerConnectProvider } from "@questorylabs/shared";
+import {
+  SCROBBLER_PROVIDER_FLAGS,
+  modeForwards,
+  type ScrobblerConnectProvider,
+} from "@questorylabs/shared";
 import { FeatureFlagsService } from "../../features/feature-flags.service";
 import { PrismaService } from "../../prisma/prisma.service";
 import type { IncomingListenMeta } from "../catalog/catalog.service";
@@ -137,7 +141,7 @@ export class ScrobbleForwarder {
     if (!target || target.authFailed) return;
     if (meta.submissionClient === scrobblerSubmissionClient(target.provider)) return;
     const conn = await this.connections.byId(target.id);
-    if (!conn) return;
+    if (!conn || !modeForwards(conn.mode)) return;
     try {
       await this.targets.nowPlaying(conn, toForwardListen(meta));
     } catch (err) {

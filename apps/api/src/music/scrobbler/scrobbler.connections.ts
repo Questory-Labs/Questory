@@ -29,6 +29,7 @@ import { decryptSecret, encryptSecret } from "./scrobbler-crypto";
 import type { SourceConn } from "./scrobbler.types";
 import type { CustomCredentials } from "./scrobbler-endpoints";
 import { isLastFmConfigured } from "../lib/runtime-config";
+import { normalizeName } from "../lib/tokens";
 
 const LIST_CACHE_KEY = "scrobbler:connections";
 const CONNECT_PROVIDERS: string[] = [...SCROBBLER_CONNECT_PROVIDERS];
@@ -39,6 +40,21 @@ export type ForwardTarget = {
   provider: ScrobblerConnectProvider;
   authFailed?: boolean;
 };
+
+export type EchoCandidate = {
+  listenedAt: Date;
+  artistName: string;
+  trackName: string;
+  recordingMbid?: string | null;
+};
+
+function sameTrack(a: EchoCandidate, b: EchoCandidate): boolean {
+  if (a.recordingMbid && b.recordingMbid) return a.recordingMbid === b.recordingMbid;
+  return (
+    normalizeName(a.artistName) === normalizeName(b.artistName) ||
+    normalizeName(a.trackName) === normalizeName(b.trackName)
+  );
+}
 
 function isConnectProvider(provider: string): provider is ScrobblerConnectProvider {
   return CONNECT_PROVIDERS.includes(provider);
@@ -226,19 +242,38 @@ export class ScrobblerConnections {
   async forwardedEchoes(
     userId: string,
     provider: string,
-    times: Date[],
+    listens: EchoCandidate[],
   ): Promise<Set<number>> {
-    if (!times.length) return new Set();
+    if (!listens.length) return new Set();
     const own = scrobblerSubmissionClient(provider);
     const rows = await this.prisma.listen.findMany({
       where: {
         userId,
-        listenedAt: { in: times },
+        listenedAt: { in: listens.map((listen) => listen.listenedAt) },
         OR: [{ submissionClient: null }, { submissionClient: { not: own } }],
       },
-      select: { listenedAt: true },
+      select: {
+        listenedAt: true,
+        track: { select: { title: true, recordingMbid: true, artist: { select: { name: true } } } },
+      },
     });
-    return new Set(rows.map((row) => row.listenedAt.getTime()));
+    const byTime = new Map<number, EchoCandidate[]>();
+    for (const row of rows) {
+      const list = byTime.get(row.listenedAt.getTime()) ?? [];
+      list.push({
+        listenedAt: row.listenedAt,
+        artistName: row.track.artist.name,
+        trackName: row.track.title,
+        recordingMbid: row.track.recordingMbid,
+      });
+      byTime.set(row.listenedAt.getTime(), list);
+    }
+    const echoes = new Set<number>();
+    listens.forEach((listen, i) => {
+      const local = byTime.get(listen.listenedAt.getTime());
+      if (local?.some((row) => sameTrack(row, listen))) echoes.add(i);
+    });
+    return echoes;
   }
 
   async byId(id: string): Promise<SourceConn | null> {

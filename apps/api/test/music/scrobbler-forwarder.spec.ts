@@ -206,7 +206,7 @@ describe("ScrobbleForwarder", () => {
   });
 
   describe("nowPlaying", () => {
-    const conn = { id: "c1", userId: "u1", provider: "lastfm" };
+    const conn = { id: "c1", userId: "u1", provider: "lastfm", mode: "forward" };
 
     it("forwards now-playing to the active target", async () => {
       byId.mockResolvedValue(conn);
@@ -225,6 +225,12 @@ describe("ScrobbleForwarder", () => {
       forwardTarget.mockResolvedValueOnce(null);
       await forwarder.nowPlaying("u1", meta());
       await forwarder.nowPlaying("u1", meta({ submissionClient: "questory_lastfm" }));
+      expect(targetsNowPlaying).not.toHaveBeenCalled();
+    });
+
+    it("skips when the loaded connection no longer forwards", async () => {
+      byId.mockResolvedValue({ ...conn, mode: "import" });
+      await forwarder.nowPlaying("u1", meta());
       expect(targetsNowPlaying).not.toHaveBeenCalled();
     });
 

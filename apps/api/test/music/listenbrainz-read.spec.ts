@@ -98,6 +98,19 @@ describe("ListenBrainzService read endpoints", () => {
       });
     });
 
+    it("pages a min_ts-only read from the oldest eligible listens, newest first", async () => {
+      findMany.mockResolvedValueOnce([listenRow(101), listenRow(102)]);
+      const out = await service.getListens("rj", { minTs: 100, count: 2 });
+      expect(findMany.mock.calls[0][0].orderBy).toEqual({ listenedAt: "asc" });
+      expect(findMany.mock.calls[0][0].take).toBe(2);
+      expect(out?.payload.listens.map((l) => l.listened_at)).toEqual([102, 101]);
+    });
+
+    it("keeps newest-first paging when max_ts is given", async () => {
+      await service.getListens("rj", { minTs: 100, maxTs: 200 });
+      expect(findMany.mock.calls[0][0].orderBy).toEqual({ listenedAt: "desc" });
+    });
+
     it("rejects an equal min and max", async () => {
       await expect(
         service.getListens("rj", { minTs: 100, maxTs: 100 }),

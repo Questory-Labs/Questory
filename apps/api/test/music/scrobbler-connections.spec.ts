@@ -302,19 +302,64 @@ describe("ScrobblerConnections", () => {
   });
 
   describe("forwardedEchoes", () => {
-    it("matches listens at the same instant that this provider did not import", async () => {
-      const t = new Date("2026-11-01T00:00:00Z");
-      prisma.listen.findMany.mockResolvedValue([{ listenedAt: t }]);
-      const echoes = await connections.forwardedEchoes("u1", "lastfm", [t]);
+    const t = new Date("2026-11-01T00:00:00Z");
+    const local = (title: string, artist: string, recordingMbid: string | null = null) => ({
+      listenedAt: t,
+      track: { title, recordingMbid, artist: { name: artist } },
+    });
+    const remote = (trackName: string, artistName: string, recordingMbid?: string) => ({
+      listenedAt: t,
+      trackName,
+      artistName,
+      recordingMbid,
+    });
+
+    it("matches same-instant listens of the same track that this provider did not import", async () => {
+      prisma.listen.findMany.mockResolvedValue([local("Let It Be", "The Beatles")]);
+      const echoes = await connections.forwardedEchoes("u1", "lastfm", [
+        remote("let it  be", "the beatles"),
+      ]);
       expect(prisma.listen.findMany).toHaveBeenCalledWith({
         where: {
           userId: "u1",
           listenedAt: { in: [t] },
           OR: [{ submissionClient: null }, { submissionClient: { not: "questory_lastfm" } }],
         },
-        select: { listenedAt: true },
+        select: {
+          listenedAt: true,
+          track: {
+            select: { title: true, recordingMbid: true, artist: { select: { name: true } } },
+          },
+        },
       });
-      expect(echoes).toEqual(new Set([t.getTime()]));
+      expect(echoes).toEqual(new Set([0]));
+    });
+
+    it("keeps a different track logged at the same instant", async () => {
+      prisma.listen.findMany.mockResolvedValue([local("Let It Be", "The Beatles")]);
+      const echoes = await connections.forwardedEchoes("u1", "lastfm", [
+        remote("Bohemian Rhapsody", "Queen"),
+        remote("Let It Be", "The Beatles"),
+      ]);
+      expect(echoes).toEqual(new Set([1]));
+    });
+
+    it("tolerates a provider correcting the track or artist name", async () => {
+      prisma.listen.findMany.mockResolvedValue([local("Let It Be (Remastered)", "The Beatles")]);
+      const echoes = await connections.forwardedEchoes("u1", "lastfm", [
+        remote("Let It Be", "The Beatles"),
+        remote("Let It Be (Remastered)", "Beatles"),
+      ]);
+      expect(echoes).toEqual(new Set([0, 1]));
+    });
+
+    it("decides by recording MBID when both sides have one", async () => {
+      prisma.listen.findMany.mockResolvedValue([local("Let It Be", "The Beatles", "mbid-a")]);
+      const echoes = await connections.forwardedEchoes("u1", "lastfm", [
+        remote("Let It Be", "The Beatles", "mbid-b"),
+        remote("Something Else", "Other", "mbid-a"),
+      ]);
+      expect(echoes).toEqual(new Set([1]));
     });
 
     it("skips the query when there are no listens", async () => {

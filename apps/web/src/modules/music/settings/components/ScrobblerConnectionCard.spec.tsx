@@ -171,6 +171,30 @@ describe("ScrobblerConnectionCard", () => {
     expect(screen.getByRole("button", { name: "Disconnect" })).toBeInTheDocument();
   });
 
+  it("reconnects with the mode last saved from the card's picker", async () => {
+    const handlers = {
+      "/scrobbler/mode": { ok: true },
+      "/scrobbler/listenbrainz/connect": { ok: true },
+    };
+    routeFetch(status({ active: active({ mode: "both", lastError: "auth_failed" }) }), handlers);
+    wrap(<ScrobblerConnectionCard />);
+    fireEvent.click(await screen.findByRole("button", { name: "Reconnect" }));
+    expect(screen.getAllByRole("group", { name: "Scrobbler mode" })).toHaveLength(1);
+    routeFetch(status({ active: active({ mode: "forward", lastError: "auth_failed" }) }), handlers);
+    fireEvent.click(screen.getByRole("button", { name: /^Forward/ }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Forward/ })).toHaveAttribute("aria-pressed", "true"),
+    );
+    fireEvent.change(screen.getByLabelText("User token"), { target: { value: "new" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect ListenBrainz" }));
+    await waitFor(() =>
+      expect(musicFetch).toHaveBeenCalledWith("/scrobbler/listenbrainz/connect", {
+        method: "POST",
+        body: JSON.stringify({ mode: "forward", token: "new" }),
+      }),
+    );
+  });
+
   it("hides reconnect for non-auth errors", async () => {
     routeFetch(status({ active: active({ lastError: "timeout" }) }));
     wrap(<ScrobblerConnectionCard />);

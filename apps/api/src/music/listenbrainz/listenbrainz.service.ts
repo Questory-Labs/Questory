@@ -168,17 +168,19 @@ export class ListenBrainzService {
     if (maxTs != null) listenedAt.lt = new Date(maxTs * 1000);
     if (minTs != null) listenedAt.gt = new Date(minTs * 1000);
 
-    const listens = await this.prisma.listen.findMany({
+    const oldestFirst = minTs != null && maxTs == null;
+    const rows = await this.prisma.listen.findMany({
       where: {
         userId: user.id,
         ...(Object.keys(listenedAt).length ? { listenedAt } : {}),
       },
-      orderBy: { listenedAt: "desc" },
+      orderBy: { listenedAt: oldestFirst ? "asc" : "desc" },
       take: count,
       include: {
         track: { include: { artist: true, release: true } },
       },
     });
+    const listens = oldestFirst ? rows.reverse() : rows;
 
     return {
       payload: {

@@ -72,14 +72,15 @@ const formReady = (provider: ScrobblerConnectProvider, fields: Fields) => {
 
 export const ScrobblerConnectForm = ({
   providers,
-  initialMode = SCROBBLER_MODE_OPTIONS[0].value,
+  fixedMode,
 }: {
   providers: ScrobblerConnectProvider[];
-  initialMode?: ScrobblerMode;
+  fixedMode?: ScrobblerMode;
 }) => {
   const store = useStore();
   const [provider, setProvider] = useState<ScrobblerConnectProvider>(providers[0]);
-  const [mode, setMode] = useState<ScrobblerMode>(initialMode);
+  const [pickedMode, setMode] = useState<ScrobblerMode>(SCROBBLER_MODE_OPTIONS[0].value);
+  const mode = fixedMode ?? pickedMode;
   const [fields, setFields] = useState<Fields>(EMPTY_FIELDS);
   const [error, setError] = useState<string | null>(null);
   const label = SCROBBLER_PROVIDER_LABELS[provider];
@@ -167,7 +168,7 @@ export const ScrobblerConnectForm = ({
       {provider === "listenbrainz" || provider === "listenbrainz_custom" ? (
         <div className="flex flex-wrap gap-2">{field("token", "User token", "password")}</div>
       ) : null}
-      <ScrobblerModePicker value={mode} onChange={setMode} />
+      {fixedMode ? null : <ScrobblerModePicker value={mode} onChange={setMode} />}
       <div>
         <Button
           type="submit"
