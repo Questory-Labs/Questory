@@ -6,6 +6,12 @@ import {
   OnModuleInit,
 } from "@nestjs/common";
 import type { Queue, Worker, Job } from "bullmq";
+import {
+  SCROBBLER_PROVIDER_FLAGS,
+  ScrobblerConnectProviderSchema,
+  modeForwards,
+  modeImports,
+} from "@questorylabs/shared";
 import { CacheService } from "../../cache/cache.service";
 import { isCronEnabled } from "../../cron/cron-enabled";
 import { resolveSyncMode } from "../../lib/runtime-config";
@@ -37,6 +43,7 @@ import type {
   SourceConn,
 } from "./scrobbler.types";
 import { FeatureFlagsService } from "../../features/feature-flags.service";
+import { ScrobbleOutboxDrain } from "./scrobbler.outbox";
 
 class Semaphore {
   private active = 0;
@@ -89,6 +96,7 @@ export class ScrobblerLoop implements OnModuleInit, OnModuleDestroy {
     private readonly enrichment: EnrichmentService,
     private readonly cache: CacheService,
     private readonly flags: FeatureFlagsService,
+    private readonly outbox: ScrobbleOutboxDrain,
   ) {
     this.sourcesById = new Map(
       sources.filter((source) => source.isConfigured()).map((s) => [s.id, s]),
@@ -169,30 +177,26 @@ export class ScrobblerLoop implements OnModuleInit, OnModuleDestroy {
 
   async tick(): Promise<void> {
     if (this.ticking) return;
-    if (
-      !(await this.flags.isDomainEnabled("music")) ||
-      !(await this.flags.isSourceEnabled("lastfm"))
-    ) {
-      return;
-    }
+    if (!(await this.flags.isDomainEnabled("music"))) return;
     this.ticking = true;
     try {
       const conns = await this.connections.listActive();
       const now = Date.now();
       const byProvider = new Map<string, SourceConn[]>();
       for (const conn of conns) {
+        if (!modeImports(conn.mode)) continue;
         const list = byProvider.get(conn.provider) ?? [];
         list.push(conn);
         byProvider.set(conn.provider, list);
       }
-      const work: Array<Promise<void>> = [];
+      const work: Array<Promise<unknown>> = [this.drainOutbox()];
       for (const [provider, rows] of byProvider) {
         const source = this.sourcesById.get(provider);
-        if (!source) continue;
+        if (!source || !(await this.providerEnabled(provider))) continue;
         const interval = scaledPollIntervalMs(
           rows.length,
           source.pollIntervalMs,
-          LASTFM_MAX_RPS,
+          source.maxRps,
         );
         for (const conn of rows) {
           work.push(this.dispatchIfDue(conn, source, interval, now));
@@ -205,17 +209,29 @@ export class ScrobblerLoop implements OnModuleInit, OnModuleDestroy {
   }
 
   async pollNow(userId: string, provider: MusicScrobblerProviderId): Promise<void> {
-    if (
-      !(await this.flags.isDomainEnabled("music")) ||
-      !(await this.flags.isSourceEnabled("lastfm"))
-    ) {
-      return;
-    }
+    if (!(await this.flags.isDomainEnabled("music"))) return;
+    if (!(await this.providerEnabled(provider))) return;
     const source = this.sourcesById.get(provider);
     if (!source) return;
     const conn = await this.connections.get(userId, provider);
-    if (!conn) return;
+    if (!conn || !modeImports(conn.mode)) return;
     await this.dispatch(conn, source);
+  }
+
+  private async providerEnabled(provider: string): Promise<boolean> {
+    const parsed = ScrobblerConnectProviderSchema.safeParse(provider);
+    if (!parsed.success) return false;
+    return this.flags.isSourceEnabled(SCROBBLER_PROVIDER_FLAGS[parsed.data]);
+  }
+
+  private async drainOutbox(): Promise<void> {
+    try {
+      await this.outbox.drain();
+    } catch (err) {
+      this.logger.warn(
+        `Scrobble outbox drain failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   private startTimer() {
@@ -282,7 +298,7 @@ export class ScrobblerLoop implements OnModuleInit, OnModuleDestroy {
     const source = this.sourcesById.get(job.data.provider);
     if (!source) return;
     const conn = await this.connections.get(job.data.userId, job.data.provider);
-    if (!conn) return;
+    if (!conn || !modeImports(conn.mode)) return;
     await this.pollOne(conn, source);
   }
 
@@ -298,17 +314,27 @@ export class ScrobblerLoop implements OnModuleInit, OnModuleDestroy {
       const session = await source.ensureSession(conn);
       const result = await source.poll(session);
       if (result.authFailed) {
-        await this.connections.updatePoll(conn.id, {
-          lastError: SCROBBLER_AUTH_FAILED,
-        });
+        await this.connections.updatePoll(
+          conn.id,
+          { lastError: SCROBBLER_AUTH_FAILED },
+          session.accessToken,
+        );
         return;
       }
-      await this.apply(conn.userId, result.observations);
-      await this.connections.updatePoll(conn.id, {
-        syncCursor: result.nextCursor ?? conn.syncCursor,
-        lastSyncedAt: new Date(),
-        lastError: result.error ?? null,
-      });
+      await this.apply(
+        conn.userId,
+        await this.withoutEchoes(conn, result.observations),
+        result.playingNowUnknown === true,
+      );
+      await this.connections.updatePoll(
+        conn.id,
+        {
+          syncCursor: result.nextCursor ?? conn.syncCursor,
+          lastSyncedAt: new Date(),
+          lastError: result.error ?? null,
+        },
+        session.accessToken,
+      );
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.warn(
@@ -317,9 +343,29 @@ export class ScrobblerLoop implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private async withoutEchoes(
+    conn: SourceConn,
+    observations: ScrobbleObservation[],
+  ): Promise<ScrobbleObservation[]> {
+    const forwarding = modeForwards(conn.mode);
+    const candidate = (obs: ScrobbleObservation) =>
+      obs.kind === "listen" && (forwarding || obs.forwardedMarker === true);
+    const candidates = observations.filter(candidate);
+    if (!candidates.length) return observations;
+    const echoes = await this.connections.forwardedEchoes(
+      conn.userId,
+      conn.provider,
+      candidates.map((obs) => obs.meta),
+    );
+    if (!echoes.size) return observations;
+    const dropped = new Set(candidates.filter((_, i) => echoes.has(i)));
+    return observations.filter((obs) => !dropped.has(obs));
+  }
+
   private async apply(
     userId: string,
     observations: ScrobbleObservation[],
+    playingNowUnknown = false,
   ): Promise<void> {
     let hadListen = false;
     let playing: ScrobbleObservation | undefined;
@@ -340,7 +386,7 @@ export class ScrobblerLoop implements OnModuleInit, OnModuleDestroy {
         await this.playingNow.submit(userId, playing.meta);
         this.playingFp.set(fpKey, fp);
       }
-    } else if (hadListen || this.playingFp.has(fpKey)) {
+    } else if (!playingNowUnknown && (hadListen || this.playingFp.has(fpKey))) {
       await this.playingNow.clear(userId);
       this.playingFp.delete(fpKey);
     }

@@ -20,6 +20,8 @@ vi.mock("@/lib/music", async (importOriginal) => {
     musicFetch: vi.fn().mockResolvedValue({
       nativeScrobbling: false,
       lastfm: { configured: false, connected: false, username: null, lastSyncedAt: null, lastError: null },
+      active: null,
+      providers: {},
     }),
   };
 });
@@ -36,8 +38,8 @@ const baseProps = (): MusicSettingsViewProps => ({
   }),
   ingestActive: false,
   nativeLocked: false,
-  lastfmFlash: null,
-  showLastfm: true,
+  scrobblerFlash: null,
+  showScrobbler: true,
   showListenbrainzIngest: true,
   showMusicImports: true,
   fileName: null,
@@ -67,7 +69,23 @@ describe("MusicSettingsView", () => {
         />
       </ResourceProvider>,
     );
-    expect(screen.getByText(/Connect Last.fm for live polling/)).toBeInTheDocument();
+    expect(screen.getByText(/Connect one scrobbler/)).toBeInTheDocument();
     expect(screen.getByText("History upload")).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ ok: true, text: "Libre.fm connected." }, null],
+    [{ ok: false, text: "Could not connect Libre.fm." }, "alert"],
+  ])("shows the scrobbler flash %j", (flash, role) => {
+    const store = new ResourceStore({ retries: false });
+    render(
+      <ResourceProvider store={store}>
+        <MusicSettingsView
+          {...({ ...baseProps(), scrobblerFlash: flash } as unknown as Record<string, unknown>)}
+        />
+      </ResourceProvider>,
+    );
+    const node = screen.getByText(flash.text);
+    expect(node.getAttribute("role")).toBe(role);
   });
 });

@@ -105,6 +105,24 @@ function scrobblerStatus(): MusicScrobblerStatus {
       lastSyncedAt: daysAgo(0),
       lastError: null,
     },
+    active: {
+      provider: "lastfm",
+      mode: "import",
+      username: null,
+      baseUrl: null,
+      lastSyncedAt: daysAgo(0),
+      lastError: null,
+      forwardError: null,
+      lastForwardedAt: null,
+      pendingForwards: 0,
+    },
+    providers: {
+      lastfm: { configured: true, enabled: true },
+      librefm: { configured: true, enabled: true },
+      lastfm_custom: { configured: true, enabled: true },
+      listenbrainz: { configured: true, enabled: true },
+      listenbrainz_custom: { configured: true, enabled: true },
+    },
   } satisfies MusicScrobblerStatus;
 }
 
@@ -253,5 +271,6 @@ export const musicRoutes: DemoRoute[] = [
   get("/music/corrections/artists/:id", ({ params }) => musicArtistCorrection(params.id)),
   get("/music/imports/active", () => null),
   get("/music/scrobbler/lastfm/status", () => scrobblerStatus()),
+  get("/music/scrobbler/status", () => scrobblerStatus()),
   get("/music/trending/sitewide", () => trendingShelf()),
 ];

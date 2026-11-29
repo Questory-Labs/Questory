@@ -1,5 +1,6 @@
 import type { ChangeEvent, DragEvent, RefObject } from "react";
 import type { UseResourceResult } from "@questorylabs/qhttp/react";
+import type { ScrobblerFlash } from "./music.settings.utils";
 
 export type ImportStart = {
   ok: boolean;
@@ -43,8 +44,8 @@ export type MusicSettingsViewProps = {
   identity: UseResourceResult<IdentityResponse>;
   ingestActive: boolean;
   nativeLocked: boolean;
-  lastfmFlash: string | null;
-  showLastfm: boolean;
+  scrobblerFlash: ScrobblerFlash | null;
+  showScrobbler: boolean;
   showListenbrainzIngest: boolean;
   showMusicImports: boolean;
   fileName: string | null;

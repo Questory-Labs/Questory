@@ -35,7 +35,18 @@ export const SOURCE_FLAG_GROUPS: Array<{
     title: "Music sources",
     dot: "text-[var(--music)]",
     items: [
-      { id: "lastfm", label: "Last.fm", hint: "Native Last.fm polling." },
+      { id: "lastfm", label: "Last.fm", hint: "Native Last.fm scrobbler: import and forward." },
+      { id: "librefm", label: "Libre.fm", hint: "Native Libre.fm scrobbler: import and forward." },
+      {
+        id: "listenbrainzScrobbler",
+        label: "ListenBrainz scrobbler",
+        hint: "Connect a listenbrainz.org account to import and forward.",
+      },
+      {
+        id: "customScrobblers",
+        label: "Custom scrobblers",
+        hint: "User-entered Last.fm- or ListenBrainz-compatible servers.",
+      },
       {
         id: "listenbrainzIngest",
         label: "ListenBrainz ingest",

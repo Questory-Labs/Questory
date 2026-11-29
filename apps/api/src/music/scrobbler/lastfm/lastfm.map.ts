@@ -1,5 +1,8 @@
 import type { IncomingListenMeta } from "../../catalog/catalog.service";
-import { LASTFM_SUBMISSION_CLIENT } from "../scrobbler.constants";
+import {
+  LASTFM_PROVIDER,
+  scrobblerSubmissionClient,
+} from "../scrobbler.constants";
 
 export type LastFmRecentTrack = {
   name?: string;
@@ -36,6 +39,7 @@ function artistName(track: LastFmRecentTrack): string {
 export function mapLastFmTrack(
   track: LastFmRecentTrack,
   kind: "playing_now" | "listen",
+  provider: string = LASTFM_PROVIDER,
 ): IncomingListenMeta | null {
   const trackName = (track.name || "").trim();
   const artist = artistName(track);
@@ -62,8 +66,8 @@ export function mapLastFmTrack(
     recordingMbid,
     releaseMbid,
     artistMbids: artistMbid ? [artistMbid] : undefined,
-    musicService: "lastfm",
-    submissionClient: LASTFM_SUBMISSION_CLIENT,
+    musicService: provider,
+    submissionClient: scrobblerSubmissionClient(provider),
   };
 }
 

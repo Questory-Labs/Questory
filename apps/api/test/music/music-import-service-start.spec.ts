@@ -33,7 +33,9 @@ const MUSIC_SOURCES = [
   "listenbrainz_zip",
 ];
 
-function setup() {
+function setup(
+  forwarder: unknown = { buffer: () => ({ push: async () => {}, flush: async () => {} }) },
+) {
   const importJob = {
     updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     findFirst: vi.fn().mockResolvedValue(null),
@@ -69,6 +71,7 @@ function setup() {
     enrichment as never,
     users as never,
     flags as never,
+    forwarder as never,
   );
   return { service, prisma, catalog, enrichment, users, flags };
 }
@@ -242,6 +245,40 @@ describe("ImportsService.startImport", () => {
       join(state.root, "music-imports", "job-1", "upload.json"),
     );
     expect(existsSync(uploadDir)).toBe(false);
+  });
+
+  it("flushes buffered forwards before marking a failed job, even if the flush fails", async () => {
+    for (const flushResult of ["ok", "reject"] as const) {
+      const order: string[] = [];
+      const flush = vi.fn(async () => {
+        order.push("flush");
+        if (flushResult === "reject") throw new Error("redis down");
+      });
+      const push = vi.fn(async () => {});
+      const { service, prisma, catalog } = setup({ buffer: () => ({ push, flush }) });
+      catalog.upsertListen.mockResolvedValue({
+        created: true,
+        listen: { id: "l1" },
+        track: { id: "t1" },
+        meta: {},
+      });
+      prisma.importJob.update.mockImplementation(
+        async ({ data }: { data: { status?: string; accepted?: number } }) => {
+          if (data.status) order.push(data.status);
+          else if (data.accepted !== undefined) throw new Error("progress write failed");
+          return {};
+        },
+      );
+      state.parse.mockResolvedValueOnce([
+        { artistName: "A", trackName: "T", listenedAt: new Date() },
+      ]);
+      await service.startImport(uploadPath, "upload.json", "u-1", "maloja_json");
+      await vi.waitFor(() => expect(order).toContain("failed"));
+      expect(push).toHaveBeenCalledOnce();
+      expect(order).toEqual(["flush", "failed"]);
+      await mkdir(uploadDir, { recursive: true });
+      await writeFile(uploadPath, body);
+    }
   });
 
   it("removes staging after the job ends", async () => {

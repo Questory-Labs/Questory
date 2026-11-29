@@ -37,6 +37,9 @@ export const E2E_APP_STATUS = {
   read: { enabled: true },
   sources: {
     lastfm: true,
+    librefm: true,
+    listenbrainzScrobbler: true,
+    customScrobblers: true,
     listenbrainzIngest: true,
     listenbrainzApi: true,
     spotify: true,

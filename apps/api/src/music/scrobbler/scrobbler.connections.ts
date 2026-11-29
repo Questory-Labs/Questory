@@ -1,4 +1,16 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import {
+  SCROBBLER_CONNECT_PROVIDERS,
+  SCROBBLER_PROVIDER_LABELS,
+  modeForwards,
+  type ScrobblerConnectProvider,
+  type ScrobblerConnectionStatus,
+  type ScrobblerMode,
+} from "@questorylabs/shared";
 import { CacheService } from "../../cache/cache.service";
 import { PrismaService } from "../../prisma/prisma.service";
 import {
@@ -7,14 +19,50 @@ import {
   SCROBBLER_AUTH_FAILED,
   SCROBBLER_CONNECTION_CACHE_TTL_SECONDS,
   SCROBBLER_NATIVE_CACHE_TTL_SECONDS,
+  FORWARD_TARGET_CACHE_TTL_SECONDS,
+  forwardTargetCacheKey,
   nativeCacheKey,
+  scrobblerSubmissionClient,
   type MusicScrobblerProviderId,
 } from "./scrobbler.constants";
 import { decryptSecret, encryptSecret } from "./scrobbler-crypto";
 import type { SourceConn } from "./scrobbler.types";
+import type { CustomCredentials } from "./scrobbler-endpoints";
 import { isLastFmConfigured } from "../lib/runtime-config";
+import { normalizeName } from "../lib/tokens";
 
 const LIST_CACHE_KEY = "scrobbler:connections";
+const CONNECT_PROVIDERS: string[] = [...SCROBBLER_CONNECT_PROVIDERS];
+const IMPORT_MODES = ["import", "both"];
+
+export type ForwardTarget = {
+  id: string;
+  provider: ScrobblerConnectProvider;
+  authFailed?: boolean;
+};
+
+export type EchoCandidate = {
+  listenedAt: Date;
+  artistName: string;
+  trackName: string;
+  recordingMbid?: string | null;
+};
+
+function sameTrack(a: EchoCandidate, b: EchoCandidate): boolean {
+  if (a.recordingMbid && b.recordingMbid) return a.recordingMbid === b.recordingMbid;
+  return (
+    normalizeName(a.artistName) === normalizeName(b.artistName) &&
+    normalizeName(a.trackName) === normalizeName(b.trackName)
+  );
+}
+
+function epochSecond(date: Date): number {
+  return Math.floor(date.getTime() / 1000);
+}
+
+function isConnectProvider(provider: string): provider is ScrobblerConnectProvider {
+  return CONNECT_PROVIDERS.includes(provider);
+}
 
 @Injectable()
 export class ScrobblerConnections {
@@ -54,6 +102,7 @@ export class ScrobblerConnections {
       where: {
         userId,
         provider: { in: [...MUSIC_SCROBBLER_PROVIDERS] },
+        mode: { in: IMPORT_MODES },
       },
     });
     const active = count > 0;
@@ -65,6 +114,13 @@ export class ScrobblerConnections {
     return active;
   }
 
+  async active(userId: string): Promise<SourceConn | null> {
+    const row = await this.prisma.sourceConnection.findFirst({
+      where: { userId, provider: { in: CONNECT_PROVIDERS } },
+    });
+    return row ? this.toConn(row) : null;
+  }
+
   async upsert(input: {
     userId: string;
     provider: MusicScrobblerProviderId;
@@ -73,39 +129,196 @@ export class ScrobblerConnections {
     expiresAt?: Date | null;
     externalUserId?: string | null;
     syncCursor?: string | null;
+    mode?: ScrobblerMode;
+    baseUrl?: string | null;
+    authUrl?: string | null;
+    credentials?: CustomCredentials | null;
   }): Promise<SourceConn> {
     const accessToken = encryptSecret(input.accessToken);
     const refreshToken =
       input.refreshToken != null && input.refreshToken !== ""
         ? encryptSecret(input.refreshToken)
         : null;
-    const row = await this.prisma.sourceConnection.upsert({
-      where: {
-        userId_provider: { userId: input.userId, provider: input.provider },
+    const credentials = input.credentials
+      ? encryptSecret(JSON.stringify(input.credentials))
+      : null;
+    const fields = {
+      accessToken,
+      refreshToken,
+      expiresAt: input.expiresAt ?? null,
+      externalUserId: input.externalUserId ?? null,
+      lastError: null,
+      forwardError: null,
+      baseUrl: input.baseUrl ?? null,
+      authUrl: input.authUrl ?? null,
+      credentials,
+      ...(input.mode ? { mode: input.mode } : {}),
+    };
+    const row = await this.prisma.$transaction(
+      async (tx) => {
+        if (isConnectProvider(input.provider)) {
+          const other = await tx.sourceConnection.findFirst({
+            where: {
+              userId: input.userId,
+              provider: { in: CONNECT_PROVIDERS, not: input.provider },
+            },
+            select: { provider: true },
+          });
+          if (other) {
+            const label = isConnectProvider(other.provider)
+              ? SCROBBLER_PROVIDER_LABELS[other.provider]
+              : other.provider;
+            throw new ConflictException(`Disconnect ${label} first`);
+          }
+        }
+        const previous = await tx.sourceConnection.findUnique({
+          where: {
+            userId_provider: { userId: input.userId, provider: input.provider },
+          },
+          select: { externalUserId: true, baseUrl: true },
+        });
+        const remoteChanged =
+          previous != null &&
+          (previous.externalUserId !== fields.externalUserId ||
+            (previous.baseUrl ?? null) !== fields.baseUrl);
+        const syncCursor =
+          input.syncCursor !== undefined
+            ? { syncCursor: input.syncCursor }
+            : remoteChanged
+              ? { syncCursor: null }
+              : {};
+        return tx.sourceConnection.upsert({
+          where: {
+            userId_provider: { userId: input.userId, provider: input.provider },
+          },
+          create: {
+            userId: input.userId,
+            provider: input.provider,
+            syncCursor: input.syncCursor ?? null,
+            ...fields,
+          },
+          update: { ...fields, ...syncCursor },
+        });
       },
-      create: {
-        userId: input.userId,
-        provider: input.provider,
-        accessToken,
-        refreshToken,
-        expiresAt: input.expiresAt ?? null,
-        externalUserId: input.externalUserId ?? null,
-        syncCursor: input.syncCursor ?? null,
-        lastError: null,
-      },
-      update: {
-        accessToken,
-        refreshToken,
-        expiresAt: input.expiresAt ?? null,
-        externalUserId: input.externalUserId ?? null,
-        lastError: null,
-        ...(input.syncCursor !== undefined
-          ? { syncCursor: input.syncCursor }
-          : {}),
-      },
-    });
+      { isolationLevel: "Serializable" },
+    );
     await this.invalidate(input.userId);
     return this.toConn(row);
+  }
+
+  async setMode(userId: string, mode: ScrobblerMode): Promise<SourceConn> {
+    const conn = await this.active(userId);
+    if (!conn) throw new NotFoundException("Scrobbler not connected");
+    const row = await this.prisma.sourceConnection.update({
+      where: { id: conn.id },
+      data:
+        conn.forwardError === SCROBBLER_AUTH_FAILED ? { mode } : { mode, forwardError: null },
+    });
+    await this.invalidate(userId);
+    return this.toConn(row);
+  }
+
+  async forwardTarget(userId: string): Promise<ForwardTarget | null> {
+    const key = forwardTargetCacheKey(userId);
+    const cached = await this.cache.getJson<{ target: ForwardTarget | null }>(key);
+    if (cached) return cached.target;
+    const target = await this.computeForwardTarget(userId);
+    await this.cache.setJson(key, { target }, FORWARD_TARGET_CACHE_TTL_SECONDS);
+    const current = await this.computeForwardTarget(userId);
+    if (JSON.stringify(current) !== JSON.stringify(target)) {
+      await this.cache.del(key);
+      return current;
+    }
+    return target;
+  }
+
+  private async computeForwardTarget(userId: string): Promise<ForwardTarget | null> {
+    const conn = await this.active(userId);
+    return conn && isConnectProvider(conn.provider) && modeForwards(conn.mode)
+      ? {
+          id: conn.id,
+          provider: conn.provider,
+          authFailed: conn.forwardError === SCROBBLER_AUTH_FAILED,
+        }
+      : null;
+  }
+
+  async forwardedEchoes(
+    userId: string,
+    provider: string,
+    listens: EchoCandidate[],
+  ): Promise<Set<number>> {
+    if (!listens.length) return new Set();
+    const own = scrobblerSubmissionClient(provider);
+    const rows = await this.prisma.listen.findMany({
+      where: {
+        userId,
+        AND: [
+          {
+            OR: [...new Set(listens.map((listen) => epochSecond(listen.listenedAt)))].map(
+              (sec) => ({
+                listenedAt: { gte: new Date(sec * 1000), lt: new Date((sec + 1) * 1000) },
+              }),
+            ),
+          },
+          { OR: [{ submissionClient: null }, { submissionClient: { not: own } }] },
+        ],
+      },
+      select: {
+        listenedAt: true,
+        track: { select: { title: true, recordingMbid: true, artist: { select: { name: true } } } },
+      },
+    });
+    const byTime = new Map<number, EchoCandidate[]>();
+    for (const row of rows) {
+      const key = epochSecond(row.listenedAt);
+      const list = byTime.get(key) ?? [];
+      list.push({
+        listenedAt: row.listenedAt,
+        artistName: row.track.artist.name,
+        trackName: row.track.title,
+        recordingMbid: row.track.recordingMbid,
+      });
+      byTime.set(key, list);
+    }
+    const echoes = new Set<number>();
+    listens.forEach((listen, i) => {
+      const local = byTime.get(epochSecond(listen.listenedAt));
+      if (local?.some((row) => sameTrack(row, listen))) echoes.add(i);
+    });
+    return echoes;
+  }
+
+  async byId(id: string): Promise<SourceConn | null> {
+    const row = await this.prisma.sourceConnection.findUnique({ where: { id } });
+    return row ? this.toConn(row) : null;
+  }
+
+  async recordForward(
+    conn: Pick<SourceConn, "id" | "userId">,
+    data: { lastForwardedAt?: Date; forwardError?: string | null },
+  ) {
+    await this.prisma.sourceConnection.update({ where: { id: conn.id }, data });
+    await this.invalidate(conn.userId);
+  }
+
+  async connectionStatus(userId: string): Promise<ScrobblerConnectionStatus | null> {
+    const conn = await this.active(userId);
+    if (!conn || !isConnectProvider(conn.provider)) return null;
+    const pendingForwards = await this.prisma.scrobbleOutbox.count({
+      where: { connectionId: conn.id },
+    });
+    return {
+      provider: conn.provider,
+      mode: (conn.mode as ScrobblerMode | undefined) ?? "import",
+      username: conn.externalUserId,
+      baseUrl: conn.baseUrl ?? null,
+      lastSyncedAt: conn.lastSyncedAt?.toISOString() ?? null,
+      lastError: conn.lastError,
+      forwardError: conn.forwardError ?? null,
+      lastForwardedAt: conn.lastForwardedAt?.toISOString() ?? null,
+      pendingForwards,
+    };
   }
 
   async updatePoll(
@@ -115,12 +328,14 @@ export class ScrobblerConnections {
       lastSyncedAt?: Date | null;
       lastError?: string | null;
     },
-  ) {
-    await this.prisma.sourceConnection.update({
-      where: { id },
+    accessToken?: string,
+  ): Promise<boolean> {
+    const result = await this.prisma.sourceConnection.updateMany({
+      where: accessToken === undefined ? { id } : { id, accessToken },
       data,
     });
     await this.cache.del(LIST_CACHE_KEY);
+    return result.count > 0;
   }
 
   async disconnect(userId: string, provider: MusicScrobblerProviderId) {
@@ -158,6 +373,7 @@ export class ScrobblerConnections {
     await Promise.all([
       this.cache.del(LIST_CACHE_KEY),
       this.cache.del(nativeCacheKey(userId)),
+      this.cache.del(forwardTargetCacheKey(userId)),
     ]);
   }
 
@@ -172,6 +388,12 @@ export class ScrobblerConnections {
     syncCursor: string | null;
     lastSyncedAt: Date | null;
     lastError: string | null;
+    mode?: string;
+    baseUrl?: string | null;
+    authUrl?: string | null;
+    credentials?: string | null;
+    forwardError?: string | null;
+    lastForwardedAt?: Date | null;
   }): SourceConn {
     return {
       id: row.id,
@@ -184,6 +406,12 @@ export class ScrobblerConnections {
       syncCursor: row.syncCursor,
       lastSyncedAt: row.lastSyncedAt,
       lastError: row.lastError,
+      mode: row.mode ?? "import",
+      baseUrl: row.baseUrl ?? null,
+      authUrl: row.authUrl ?? null,
+      credentials: row.credentials ?? null,
+      forwardError: row.forwardError ?? null,
+      lastForwardedAt: row.lastForwardedAt ?? null,
     };
   }
 }

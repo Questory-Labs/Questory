@@ -14,6 +14,9 @@ describe("AppStatusSchema", () => {
       read: { enabled: true },
       sources: {
         lastfm: true,
+        librefm: true,
+        listenbrainzScrobbler: true,
+        customScrobblers: true,
         listenbrainzIngest: true,
         listenbrainzApi: false,
         spotify: true,

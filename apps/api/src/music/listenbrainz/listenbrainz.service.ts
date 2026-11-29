@@ -4,6 +4,7 @@ import { CatalogService } from "../catalog/catalog.service";
 import { EnrichmentService } from "../enrichment/enrichment.service";
 import { PlayingNowService } from "../playing-now/playing-now.service";
 import { UsersService } from "../users/users.service";
+import { ScrobbleForwarder, type ForwardItem } from "../scrobbler/scrobbler.forwarder";
 import { hashToken } from "../lib/tokens";
 import { ListenItemSchema, SubmitListensSchema } from "./listenbrainz.schema";
 
@@ -33,6 +34,7 @@ export class ListenBrainzService {
     private readonly enrichment: EnrichmentService,
     private readonly playingNow: PlayingNowService,
     private readonly users: UsersService,
+    private readonly forwarder: ScrobbleForwarder,
   ) {}
 
   async validateToken(token: string | null) {
@@ -86,6 +88,7 @@ export class ListenBrainzService {
         });
       }
       await this.playingNow.submit(userId, meta);
+      void this.forwarder.nowPlaying(userId, meta).catch((err: unknown) => this.logForwardError(err));
       return { status: "ok" };
     }
 
@@ -106,17 +109,25 @@ export class ListenBrainzService {
     }
 
     let accepted = 0;
-    for (const meta of metas) {
-      if (!meta) continue;
-      const result = await this.catalog.upsertListen(userId, meta);
-      void this.enrichment.enqueueTrack(result.track.id).catch((err: unknown) => {
-        this.logger.warn(
-          `Failed to enqueue enrichment for track ${result.track.id}: ${
-            err instanceof Error ? err.message : String(err)
-          }`,
-        );
-      });
-      accepted += 1;
+    const forward: ForwardItem[] = [];
+    try {
+      for (const meta of metas) {
+        if (!meta) continue;
+        const result = await this.catalog.upsertListen(userId, meta);
+        if (result.created) forward.push({ listenId: result.listen.id, meta: result.meta });
+        void this.enrichment.enqueueTrack(result.track.id).catch((err: unknown) => {
+          this.logger.warn(
+            `Failed to enqueue enrichment for track ${result.track.id}: ${
+              err instanceof Error ? err.message : String(err)
+            }`,
+          );
+        });
+        accepted += 1;
+      }
+    } finally {
+      await this.forwarder
+        .enqueue(userId, forward)
+        .catch((err: unknown) => this.logForwardError(err));
     }
 
     // Scrobble received — drop now-playing so the UI does not stick on the track.
@@ -157,17 +168,19 @@ export class ListenBrainzService {
     if (maxTs != null) listenedAt.lt = new Date(maxTs * 1000);
     if (minTs != null) listenedAt.gt = new Date(minTs * 1000);
 
-    const listens = await this.prisma.listen.findMany({
+    const oldestFirst = minTs != null && maxTs == null;
+    const rows = await this.prisma.listen.findMany({
       where: {
         userId: user.id,
         ...(Object.keys(listenedAt).length ? { listenedAt } : {}),
       },
-      orderBy: { listenedAt: "desc" },
+      orderBy: { listenedAt: oldestFirst ? "asc" : "desc" },
       take: count,
       include: {
         track: { include: { artist: true, release: true } },
       },
     });
+    const listens = oldestFirst ? rows.reverse() : rows;
 
     return {
       payload: {
@@ -232,6 +245,12 @@ export class ListenBrainzService {
           user.personaName,
       },
     };
+  }
+
+  private logForwardError(err: unknown) {
+    this.logger.warn(
+      `Failed to queue scrobble forward: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 
   private parseItem(raw: unknown, listenType: string) {

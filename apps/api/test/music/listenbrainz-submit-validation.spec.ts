@@ -29,6 +29,7 @@ describe("ListenBrainzService submit validation", () => {
       { enqueueTrack } as never,
       { submit, clear } as never,
       {} as never,
+      { enqueue: vi.fn().mockResolvedValue(0), nowPlaying: vi.fn().mockResolvedValue(undefined) } as never,
     );
   });
 

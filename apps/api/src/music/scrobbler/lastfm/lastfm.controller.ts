@@ -12,7 +12,7 @@ import { SessionUserGuard } from "../../auth/session-user.guard";
 import { CurrentMusicUser } from "../../auth/current-music-user.decorator";
 import { LastFmAuth } from "./lastfm.auth";
 
-function webOrigin(): string {
+export function webOrigin(): string {
   return (
     process.env.WEB_ORIGIN ||
     process.env.NEXT_PUBLIC_WEB_URL ||

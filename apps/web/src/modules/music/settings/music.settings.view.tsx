@@ -1,6 +1,6 @@
 "use client";
 
-import { LastFmScrobblerCard } from "./components/LastFmScrobblerCard";
+import { ScrobblerConnectionCard } from "./components/ScrobblerConnectionCard";
 import { MultiScrobblerCard } from "./components/MultiScrobblerCard";
 import { MusicSectionHeading } from "./components/MusicSourceCard";
 import { HistoryImportSection } from "./components/HistoryImportSection";
@@ -8,26 +8,23 @@ import type { MusicSettingsViewProps } from "./music.settings.types";
 
 export const MusicSettingsView = (props: Record<string, unknown>) => {
   const view = props as MusicSettingsViewProps;
-  const showLastfm = view.showLastfm !== false;
+  const showScrobbler = view.showScrobbler !== false;
   const showIngest = view.showListenbrainzIngest !== false;
   const showImports = view.showMusicImports !== false;
-  const showLive = showLastfm || showIngest;
+  const showLive = showScrobbler || showIngest;
 
   return (
     <>
       <p className="mb-6 text-sm text-[var(--muted)]">
-        Connect Last.fm for live polling, or point multi-scrobbler at the ListenBrainz ingest API. Native scrobbling and ListenBrainz ingest cannot run at the same time.
+        Connect one scrobbler (Last.fm, Libre.fm, ListenBrainz, or a compatible server) to import or forward listens, or point multi-scrobbler at the ListenBrainz ingest API. Importing from a scrobbler and ListenBrainz ingest cannot run at the same time; forward-only works alongside ingest.
       </p>
 
-      {view.lastfmFlash === "connected" ? (
-        <p className="mb-4 text-sm text-[var(--accent)]">
-          Last.fm connected — ListenBrainz ingest is now disabled for this account.
-        </p>
+      {view.scrobblerFlash?.ok ? (
+        <p className="mb-4 text-sm text-[var(--accent)]">{view.scrobblerFlash.text}</p>
       ) : null}
-      {view.lastfmFlash && view.lastfmFlash !== "connected" ? (
+      {view.scrobblerFlash && !view.scrobblerFlash.ok ? (
         <p className="mb-4 text-sm text-[var(--danger)]" role="alert">
-          Could not connect Last.fm
-          {view.lastfmFlash !== "error" ? `: ${view.lastfmFlash}` : ""}.
+          {view.scrobblerFlash.text}
         </p>
       ) : null}
 
@@ -36,11 +33,11 @@ export const MusicSettingsView = (props: Record<string, unknown>) => {
           <MusicSectionHeading
             eyebrow="Live"
             title="Live sources"
-            description="Native Last.fm polling, or ListenBrainz-compatible ingest. Connecting Last.fm disables multi-scrobbler for this user."
+            description="One native scrobbler connection, or ListenBrainz-compatible ingest from multi-scrobbler."
           />
 
           <div className="grid gap-4 md:grid-cols-2">
-            {showLastfm ? <LastFmScrobblerCard /> : null}
+            {showScrobbler ? <ScrobblerConnectionCard /> : null}
             {showIngest ? (
               <MultiScrobblerCard
                 active={view.ingestActive}
