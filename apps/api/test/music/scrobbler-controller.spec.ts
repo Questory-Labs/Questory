@@ -182,18 +182,20 @@ describe("ScrobblerController", () => {
     });
   });
 
-  describe("GET callback/:provider", () => {
+  describe("GET callback/:provider/:state", () => {
+    const STATE = "A".repeat(16) + "b_-9".repeat(4);
+
     it.each(["librefm", "lastfm_custom"])("redirects to connected for %s", async (p) => {
       audioscrobbler.complete.mockResolvedValue({ userId: "u1" });
       const res = makeRes();
-      await controller.callback(p, "tok", res as never);
-      expect(audioscrobbler.complete).toHaveBeenCalledWith(p, "tok");
+      await controller.callback(p, STATE, "tok", res as never);
+      expect(audioscrobbler.complete).toHaveBeenCalledWith(p, STATE, "tok");
       expect(location(res)).toBe(`${WEB}/sources?tab=music&scrobbler=connected&provider=${p}`);
     });
 
     it("redirects with unknown_provider for an unrecognised provider", async () => {
       const res = makeRes();
-      await controller.callback("spotify", "tok", res as never);
+      await controller.callback("spotify", STATE, "tok", res as never);
       expect(location(res)).toBe(
         `${WEB}/sources?tab=music&scrobbler=error&provider=unknown&reason=unknown_provider`,
       );
@@ -204,7 +206,7 @@ describe("ScrobblerController", () => {
       "redirects with unknown_provider for non-callback provider %s",
       async (p) => {
         const res = makeRes();
-        await controller.callback(p, "tok", res as never);
+        await controller.callback(p, STATE, "tok", res as never);
         expect(location(res)).toBe(
           `${WEB}/sources?tab=music&scrobbler=error&provider=${p}&reason=unknown_provider`,
         );
@@ -213,7 +215,28 @@ describe("ScrobblerController", () => {
 
     it.each([undefined, ""])("redirects with missing_token for token %j", async (token) => {
       const res = makeRes();
-      await controller.callback("librefm", token, res as never);
+      await controller.callback("librefm", STATE, token, res as never);
+      expect(location(res)).toBe(
+        `${WEB}/sources?tab=music&scrobbler=error&provider=librefm&reason=missing_token`,
+      );
+      expect(audioscrobbler.complete).not.toHaveBeenCalled();
+    });
+
+    it.each(["short", "x".repeat(33), "a".repeat(31) + "!"])(
+      "redirects with invalid_state for malformed state %j",
+      async (state) => {
+        const res = makeRes();
+        await controller.callback("librefm", state, "tok", res as never);
+        expect(location(res)).toBe(
+          `${WEB}/sources?tab=music&scrobbler=error&provider=librefm&reason=invalid_state`,
+        );
+        expect(audioscrobbler.complete).not.toHaveBeenCalled();
+      },
+    );
+
+    it("redirects with missing_token for a repeated token param", async () => {
+      const res = makeRes();
+      await controller.callback("librefm", STATE, ["a", "b"] as never, res as never);
       expect(location(res)).toBe(
         `${WEB}/sources?tab=music&scrobbler=error&provider=librefm&reason=missing_token`,
       );
@@ -223,7 +246,7 @@ describe("ScrobblerController", () => {
     it("redirects with callback_failed when completion throws", async () => {
       audioscrobbler.complete.mockRejectedValue(new BadRequestException("invalid_state"));
       const res = makeRes();
-      await controller.callback("lastfm_custom", "tok", res as never);
+      await controller.callback("lastfm_custom", STATE, "tok", res as never);
       expect(location(res)).toBe(
         `${WEB}/sources?tab=music&scrobbler=error&provider=lastfm_custom&reason=callback_failed`,
       );

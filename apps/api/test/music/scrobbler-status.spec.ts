@@ -8,7 +8,6 @@ describe("ScrobblerStatusService", () => {
   const connectionStatus = vi.fn();
   const active = vi.fn();
   const lastfmFinish = vi.fn();
-  const audioFinish = vi.fn();
   const isSourceEnabled = vi.fn();
   const setMode = vi.fn();
   const disconnect = vi.fn();
@@ -21,7 +20,6 @@ describe("ScrobblerStatusService", () => {
       connectionStatus,
       active,
       lastfmFinish,
-      audioFinish,
       isSourceEnabled,
       setMode,
       disconnect,
@@ -30,7 +28,6 @@ describe("ScrobblerStatusService", () => {
       fn.mockReset();
     }
     lastfmFinish.mockResolvedValue(undefined);
-    audioFinish.mockResolvedValue(undefined);
     lastFmStatus.mockResolvedValue({
       nativeScrobbling: false,
       lastfm: { configured: true, connected: false },
@@ -43,7 +40,6 @@ describe("ScrobblerStatusService", () => {
     service = new ScrobblerStatusService(
       { lastFmStatus, connectionStatus, active, setMode, disconnect } as never,
       { finishPending: lastfmFinish } as never,
-      { finishPending: audioFinish } as never,
       { isSourceEnabled } as never,
       { pollNow } as never,
     );
@@ -54,13 +50,10 @@ describe("ScrobblerStatusService", () => {
     vi.unstubAllEnvs();
   });
 
-  it("finishes pending web-auth sessions before reading status", async () => {
+  it("finishes a pending Last.fm session before reading status", async () => {
     const order: string[] = [];
     lastfmFinish.mockImplementation(async () => {
       order.push("lastfm");
-    });
-    audioFinish.mockImplementation(async (_u: string, p: string) => {
-      order.push(p);
     });
     connectionStatus.mockImplementation(async () => {
       order.push("read");
@@ -68,10 +61,7 @@ describe("ScrobblerStatusService", () => {
     });
     await service.status("u1");
     expect(lastfmFinish).toHaveBeenCalledWith("u1");
-    expect(audioFinish).toHaveBeenCalledWith("u1", "librefm");
-    expect(audioFinish).toHaveBeenCalledWith("u1", "lastfm_custom");
-    expect(order.indexOf("read")).toBeGreaterThan(order.indexOf("lastfm_custom"));
-    expect(audioFinish).not.toHaveBeenCalledWith("u1", "listenbrainz");
+    expect(order.indexOf("read")).toBeGreaterThan(order.indexOf("lastfm"));
   });
 
   it("merges legacy status, the active connection, and provider availability", async () => {

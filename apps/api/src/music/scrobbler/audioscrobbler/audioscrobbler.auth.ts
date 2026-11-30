@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { BadRequestException, Injectable, Logger } from "@nestjs/common";
 import {
   ScrobblerModeSchema,
@@ -23,12 +24,13 @@ import {
   LIBREFM_AUTH_URL,
   SCROBBLER_AUTH_TOKEN_TTL_SECONDS,
   scrobblerAuthCacheKey,
-  scrobblerPendingCacheKey,
 } from "../scrobbler.constants";
 import { ScrobblerLoop } from "../scrobbler.loop";
 import type { AudioscrobblerClient } from "./audioscrobbler.client";
 
 export type WebAuthProvider = "librefm" | "lastfm_custom";
+
+export const AUTH_STATE_PATTERN = /^[A-Za-z0-9_-]{32}$/;
 
 type Pending = {
   userId: string;
@@ -66,27 +68,26 @@ export class AudioscrobblerAuth {
     body: ScrobblerAuthorize,
   ): Promise<string> {
     const setup = this.setup(provider, body);
-    const { token } = await this.getToken(setup.client);
+    await this.getToken(setup.client);
+    const state = randomBytes(24).toString("base64url");
     const pending: Pending = { userId, mode: body.mode, ...setup.pending };
     await this.cache.setJson(
-      scrobblerAuthCacheKey(provider, token),
+      scrobblerAuthCacheKey(provider, state),
       encryptSecret(JSON.stringify(pending)),
-      SCROBBLER_AUTH_TOKEN_TTL_SECONDS,
-    );
-    await this.cache.setJson(
-      scrobblerPendingCacheKey(provider, userId),
-      token,
       SCROBBLER_AUTH_TOKEN_TTL_SECONDS,
     );
     const url = new URL(setup.authUrl);
     url.searchParams.set("api_key", setup.apiKey);
-    url.searchParams.set("token", token);
-    url.searchParams.set("cb", resolveScrobblerCallbackUri(provider));
+    url.searchParams.set("cb", `${resolveScrobblerCallbackUri(provider)}/${state}`);
     return url.toString();
   }
 
-  async complete(provider: WebAuthProvider, token: string): Promise<{ userId: string }> {
-    const pending = await this.loadPending(provider, token);
+  async complete(
+    provider: WebAuthProvider,
+    state: string,
+    token: string,
+  ): Promise<{ userId: string }> {
+    const pending = await this.loadPending(provider, state);
     if (!pending) throw new BadRequestException("invalid_state");
     const client =
       provider === "librefm"
@@ -112,8 +113,7 @@ export class AudioscrobblerAuth {
       authUrl: pending.authUrl ?? null,
       credentials: pending.credentials ?? null,
     });
-    await this.cache.del(scrobblerAuthCacheKey(provider, token));
-    await this.cache.del(scrobblerPendingCacheKey(provider, pending.userId));
+    await this.cache.del(scrobblerAuthCacheKey(provider, state));
     if (modeImports(pending.mode)) {
       void this.loop.pollNow(pending.userId, provider).catch((err) =>
         this.logger.warn(
@@ -122,19 +122,6 @@ export class AudioscrobblerAuth {
       );
     }
     return { userId: pending.userId };
-  }
-
-  async finishPending(userId: string, provider: WebAuthProvider): Promise<void> {
-    const token = await this.cache.getJson<string>(
-      scrobblerPendingCacheKey(provider, userId),
-    );
-    if (typeof token !== "string" || !token) return;
-    try {
-      await this.complete(provider, token);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      this.logger.debug(`${provider} pending session not ready: ${message}`);
-    }
   }
 
   private setup(provider: WebAuthProvider, body: ScrobblerAuthorize): Setup {
@@ -186,9 +173,9 @@ export class AudioscrobblerAuth {
 
   private async loadPending(
     provider: WebAuthProvider,
-    token: string,
+    state: string,
   ): Promise<Pending | null> {
-    const raw = await this.cache.getJson<string>(scrobblerAuthCacheKey(provider, token));
+    const raw = await this.cache.getJson<string>(scrobblerAuthCacheKey(provider, state));
     if (typeof raw !== "string" || !raw) return null;
     try {
       const parsed = JSON.parse(decryptSecret(raw)) as Pending;

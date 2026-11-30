@@ -24,7 +24,10 @@ import type { Response } from "express";
 import type { ZodType } from "zod";
 import { CurrentMusicUser } from "../auth/current-music-user.decorator";
 import { SessionUserGuard } from "../auth/session-user.guard";
-import { AudioscrobblerAuth } from "./audioscrobbler/audioscrobbler.auth";
+import {
+  AUTH_STATE_PATTERN,
+  AudioscrobblerAuth,
+} from "./audioscrobbler/audioscrobbler.auth";
 import { LastFmAuth } from "./lastfm/lastfm.auth";
 import { webOrigin } from "./lastfm/lastfm.controller";
 import { ListenBrainzRemoteAuth } from "./listenbrainz-remote/listenbrainz-remote.auth";
@@ -111,9 +114,10 @@ export class ScrobblerController {
     return this.listenbrainz.connect(user.userId, provider, input);
   }
 
-  @Get("callback/:provider")
+  @Get("callback/:provider/:state")
   async callback(
     @Param("provider") rawProvider: string,
+    @Param("state") state: string,
     @Query("token") token: string | undefined,
     @Res() res: Response,
   ) {
@@ -127,9 +131,10 @@ export class ScrobblerController {
     if (!provider.success || (name !== "librefm" && name !== "lastfm_custom")) {
       return fail("unknown_provider");
     }
-    if (!token) return fail("missing_token");
+    if (!AUTH_STATE_PATTERN.test(state)) return fail("invalid_state");
+    if (typeof token !== "string" || !token) return fail("missing_token");
     try {
-      await this.audioscrobbler.complete(name, token);
+      await this.audioscrobbler.complete(name, state, token);
     } catch (err) {
       this.logger.warn(
         `${name} callback failed: ${err instanceof Error ? err.name : "unknown"}`,

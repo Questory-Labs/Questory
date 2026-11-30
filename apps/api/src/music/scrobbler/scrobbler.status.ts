@@ -15,7 +15,6 @@ import {
   isLastFmConfigured,
   isLibreFmConfigured,
 } from "../lib/runtime-config";
-import { AudioscrobblerAuth } from "./audioscrobbler/audioscrobbler.auth";
 import { LastFmAuth } from "./lastfm/lastfm.auth";
 import { ScrobblerConnections } from "./scrobbler.connections";
 import type { MusicScrobblerProviderId } from "./scrobbler.constants";
@@ -36,7 +35,6 @@ export class ScrobblerStatusService {
   constructor(
     private readonly connections: ScrobblerConnections,
     private readonly lastfm: LastFmAuth,
-    private readonly audioscrobbler: AudioscrobblerAuth,
     private readonly flags: FeatureFlagsService,
     private readonly loop: ScrobblerLoop,
   ) {}
@@ -59,8 +57,6 @@ export class ScrobblerStatusService {
 
   async status(userId: string): Promise<MusicScrobblerStatus> {
     await this.lastfm.finishPending(userId);
-    await this.audioscrobbler.finishPending(userId, "librefm");
-    await this.audioscrobbler.finishPending(userId, "lastfm_custom");
     const [legacy, active, providers] = await Promise.all([
       this.connections.lastFmStatus(userId),
       this.connections.connectionStatus(userId),
