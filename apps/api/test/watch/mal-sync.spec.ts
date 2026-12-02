@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Logger, NotFoundException } from "@nestjs/common";
 import { MalService } from "../../src/watch/mal/mal.service";
+import { ProviderRateLimitError } from "../../src/lib/provider-rate-limit";
 import type { PrismaService } from "../../src/prisma/prisma.service";
 import type { CatalogService } from "../../src/watch/catalog/catalog.service";
 import type { EnrichmentService } from "../../src/watch/enrichment/enrichment.service";
@@ -274,14 +275,21 @@ describe("MalService anime requests and pagination", () => {
 
 describe("MalService sync failures", () => {
   it("surfaces upstream errors with a truncated body and does not mark synced", async () => {
-    providerFetch.mockResolvedValue(new Response("y".repeat(500), { status: 429 }));
+    providerFetch.mockResolvedValue(new Response("y".repeat(500), { status: 503 }));
     const { service, sourceConnection } = build();
     const err = (await service.syncList("u-1", "watch").catch((e) => e)) as Error;
-    expect(err.message).toContain(": 429 ");
+    expect(err.message).toContain(": 503 ");
     expect(err.message).toContain("y".repeat(200));
     expect(err.message).not.toContain("y".repeat(201));
     expect(sourceConnection.update.mock.calls.flatMap(([a]) => Object.keys(a.data))).not.toContain("lastSyncedAt");
     expect(service.isSyncing("u-1")).toBe(false);
+  });
+
+  it("raises a rate-limit error carrying Retry-After on 429", async () => {
+    providerFetch.mockResolvedValue(new Response("", { status: 429, headers: { "Retry-After": "7" } }));
+    const err = await build().service.syncList("u-1", "watch").catch((e) => e);
+    expect(err).toBeInstanceOf(ProviderRateLimitError);
+    expect(err.retryAfterMs).toBe(7000);
   });
 
   it("keeps earlier pages when a later page fails but does not mark synced", async () => {

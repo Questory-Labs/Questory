@@ -40,6 +40,9 @@ describe("AdminEnrichmentService.requeueFailed", () => {
       data: { status: "pending", lastError: null, completedAt: null },
     });
     expect(music.enqueueTrack).toHaveBeenCalledTimes(1);
+    expect(music.enqueueTrack).toHaveBeenCalledWith(expect.any(String), {
+      bypassCooldown: true,
+    });
     expect(result).toEqual({ ok: true, domain: "music", requeued: 1 });
   });
 
@@ -51,7 +54,10 @@ describe("AdminEnrichmentService.requeueFailed", () => {
       where: { status: "failed" },
       take: REQUEUE_ALL_FAILED_LIMIT,
     });
-    expect(watch.enqueueTitle).toHaveBeenCalledWith("x", { force: true });
+    expect(watch.enqueueTitle).toHaveBeenCalledWith("x", {
+      force: true,
+      bypassCooldown: true,
+    });
     expect(result).toEqual({ ok: true, domain: "watch", requeued: 1 });
   });
 

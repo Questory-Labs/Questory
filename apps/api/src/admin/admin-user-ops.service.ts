@@ -101,8 +101,7 @@ export class AdminUserOpsService {
 
     let enqueued = 0;
     for (const { trackId } of listens) {
-      await this.musicEnrichment.enqueueTrack(trackId);
-      enqueued += 1;
+      if (await this.musicEnrichment.enqueueTrack(trackId)) enqueued += 1;
     }
 
     return { ok: true, enqueued, userId };

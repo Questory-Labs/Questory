@@ -33,4 +33,11 @@ describe("FlagToggle", () => {
     );
     expect(screen.getByRole("switch", { name: "Read" })).toBeDisabled();
   });
+
+  it("disables the switch when locked", () => {
+    render(
+      <FlagToggle label="Trakt" hint="h" enabled={false} busy={false} locked onToggle={() => undefined} />,
+    );
+    expect(screen.getByRole("switch", { name: "Trakt" })).toBeDisabled();
+  });
 });

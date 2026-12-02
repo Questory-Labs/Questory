@@ -45,4 +45,33 @@ describe("AdminMenu", () => {
     fireEvent.mouseDown(document.body);
     expect(screen.queryByRole("menu")).toBeNull();
   });
+
+  it("renders outside transformed table rows and keeps item presses inside the menu", () => {
+    const onA = vi.fn();
+    render(
+      <table>
+        <tbody>
+          <tr data-testid="row" style={{ transform: "translateX(2px)" }}>
+            <td>
+              <AdminMenu
+                trigger="Sync ▾"
+                triggerLabel="Sync"
+                triggerClassName=""
+                items={[{ key: "a", label: "Alpha", onSelect: onA }]}
+              />
+            </td>
+          </tr>
+        </tbody>
+      </table>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Sync" }));
+    const menu = screen.getByRole("menu");
+    expect(screen.getByTestId("row").contains(menu)).toBe(false);
+    expect(menu.parentElement).toBe(document.body);
+    const item = screen.getByRole("menuitem", { name: "Alpha" });
+    fireEvent.mouseDown(item);
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent.click(item);
+    expect(onA).toHaveBeenCalledOnce();
+  });
 });

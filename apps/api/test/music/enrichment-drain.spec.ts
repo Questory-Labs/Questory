@@ -22,6 +22,7 @@ describe("music EnrichmentService drain", () => {
     };
     const prisma = {
       enrichmentJob: {
+        findMany: vi.fn().mockResolvedValue([]),
         findFirst: vi.fn().mockResolvedValue(null),
         create: vi.fn().mockResolvedValue({ id: "job-1" }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -48,6 +49,36 @@ describe("music EnrichmentService drain", () => {
       expect(prisma.track.findUnique).toHaveBeenCalled();
     });
 
+    service.onModuleDestroy();
+  });
+
+  it("does not enqueue tracks cooling down after repeated failures unless bypassed", async () => {
+    const failedAt = new Date();
+    const failed = { status: "failed", completedAt: null, updatedAt: failedAt };
+    const prisma = {
+      enrichmentJob: {
+        findMany: vi.fn().mockResolvedValue([failed, failed, failed]),
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: "job-1" }),
+      },
+    };
+    const flags = {
+      isDomainEnabled: vi.fn(async () => false),
+      isSourceEnabled: vi.fn(async () => true),
+      onChange: () => () => {},
+    };
+    const service = new EnrichmentService(
+      prisma as unknown as PrismaService,
+      {} as CatalogService,
+      flags as unknown as FeatureFlagsService,
+    );
+
+    await expect(service.enqueueTrack("t1")).resolves.toBe(false);
+    expect(prisma.enrichmentJob.create).not.toHaveBeenCalled();
+
+    await expect(service.enqueueTrack("t1", { bypassCooldown: true })).resolves.toBe(true);
+    expect(prisma.enrichmentJob.create).toHaveBeenCalledTimes(1);
+    expect(prisma.enrichmentJob.findMany).toHaveBeenCalledTimes(1);
     service.onModuleDestroy();
   });
 });

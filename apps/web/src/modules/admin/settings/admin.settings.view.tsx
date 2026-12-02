@@ -155,6 +155,7 @@ export const AdminSettingsView = (props: Record<string, unknown>) => {
                     origin={flag?.origin ?? "default"}
                     enabled={flag?.enabled === true}
                     busy={patch.busy}
+                    locked={flag?.origin === "env"}
                     onToggle={() =>
                       patch.submit({
                         sources: { [row.id]: !(flag?.enabled === true) },

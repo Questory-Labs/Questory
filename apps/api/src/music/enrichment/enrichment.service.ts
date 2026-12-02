@@ -13,6 +13,10 @@ import {
   yearFromRelease,
 } from "./mb-metadata";
 import { providerFetch } from "../../lib/qhttp-outbound";
+import {
+  ENRICHMENT_HISTORY_TAKE,
+  enrichmentCooldownUntil,
+} from "../../lib/enrichment-cooldown";
 
 @Injectable()
 export class EnrichmentService implements OnModuleInit, OnModuleDestroy {
@@ -120,13 +124,13 @@ export class EnrichmentService implements OnModuleInit, OnModuleDestroy {
         release: track.release,
       });
       if (!needsEnrichment(gaps)) continue;
-      await this.enqueueTrack(track.id);
-      n += 1;
+      if (await this.enqueueTrack(track.id)) n += 1;
     }
     return n;
   }
 
-  async enqueueTrack(trackId: string) {
+  async enqueueTrack(trackId: string, opts?: { bypassCooldown?: boolean }) {
+    if (!opts?.bypassCooldown && (await this.coolingDown(trackId))) return false;
     const existing = await this.prisma.enrichmentJob.findFirst({
       where: {
         trackId,
@@ -143,6 +147,17 @@ export class EnrichmentService implements OnModuleInit, OnModuleDestroy {
       this.queue.push(trackId);
     }
     void this.drain();
+    return true;
+  }
+
+  private async coolingDown(trackId: string) {
+    const history = await this.prisma.enrichmentJob.findMany({
+      where: { trackId },
+      orderBy: { createdAt: "desc" },
+      take: ENRICHMENT_HISTORY_TAKE,
+      select: { status: true, completedAt: true, updatedAt: true },
+    });
+    return enrichmentCooldownUntil(history) !== null;
   }
 
   private async flagsAllowDrain() {

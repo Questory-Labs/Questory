@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { HttpException } from "@nestjs/common";
 import { UserSyncService } from "../../src/sync/user-sync.service";
+import { WATCH_CRON_SYNC } from "../../src/cron/watch-cron.token";
+import { ScrobblerLoop } from "../../src/music/scrobbler/scrobbler.loop";
 import { CacheService } from "../../src/cache/cache.service";
 import { QmonitorDevicesService } from "../../src/qmonitor/qmonitor-devices.service";
 import { ConnectionsService } from "../../src/users/connections.service";
@@ -11,11 +13,27 @@ import { hashPassword, verifyPassword } from "../../src/auth/password";
 import { MultiplayerService } from "../../src/multiplayer/multiplayer.service";
 
 describe("UserSyncService.request", () => {
-  const make = (opts: { steamId?: string | null; active?: boolean } = {}) => {
+  const make = (
+    opts: {
+      steamId?: string | null;
+      active?: boolean;
+      watchConnections?: number;
+      musicProviders?: string[];
+      watchModule?: boolean;
+    } = {},
+  ) => {
     const enqueueAll = vi.fn().mockResolvedValue(undefined);
     const prisma = {
       syncJob: {
         findFirst: vi.fn().mockResolvedValue(opts.active ? { id: "j" } : null),
+      },
+      sourceConnection: {
+        count: vi.fn().mockResolvedValue(opts.watchConnections ?? 0),
+        findMany: vi
+          .fn()
+          .mockResolvedValue(
+            (opts.musicProviders ?? []).map((provider) => ({ provider })),
+          ),
       },
     } as any;
     const accounts = {
@@ -23,13 +41,26 @@ describe("UserSyncService.request", () => {
         .fn()
         .mockResolvedValue(opts.steamId === undefined ? "765" : opts.steamId),
     } as any;
+    const startUserSync = vi.fn().mockResolvedValue(["anilist"]);
+    const pollNow = vi.fn().mockResolvedValue(undefined);
+    const moduleRef = {
+      get: vi.fn((token: unknown) => {
+        if (token === WATCH_CRON_SYNC) {
+          if (opts.watchModule === false) throw new Error("not found");
+          return { startUserSync };
+        }
+        if (token === ScrobblerLoop) return { pollNow };
+        throw new Error("not found");
+      }),
+    } as any;
     const service = new UserSyncService(
       prisma,
       new CacheService(),
       accounts,
       { enqueueAll } as any,
+      moduleRef,
     );
-    return { service, enqueueAll };
+    return { service, enqueueAll, startUserSync, pollNow };
   };
 
   it("queues a forced sync then enforces the cooldown", async () => {
@@ -44,13 +75,52 @@ describe("UserSyncService.request", () => {
     expect(err.getResponse().retryAfterSec).toBeLessThanOrEqual(600);
   });
 
-  it("rejects without Steam (400) and while a job runs (409)", async () => {
+  it("syncs Watch/Read and Music for a user without Steam", async () => {
+    const { service, enqueueAll, startUserSync, pollNow } = make({
+      steamId: null,
+      watchConnections: 1,
+      musicProviders: ["lastfm"],
+    });
+    await expect(service.request("u5")).resolves.toEqual({ queued: true });
+    expect(enqueueAll).not.toHaveBeenCalled();
+    expect(startUserSync).toHaveBeenCalledWith("u5");
+    expect(pollNow).toHaveBeenCalledWith("u5", "lastfm");
+  });
+
+  it("runs Steam and Watch/Read syncs together when both are linked", async () => {
+    const { service, enqueueAll, startUserSync, pollNow } = make({
+      watchConnections: 2,
+    });
+    await expect(service.request("u6")).resolves.toEqual({ queued: true });
+    expect(enqueueAll).toHaveBeenCalledWith("u6", "765", { force: true });
+    expect(startUserSync).toHaveBeenCalledWith("u6");
+    expect(pollNow).not.toHaveBeenCalled();
+  });
+
+  it("rejects when nothing is linked (400) and while a job runs (409)", async () => {
     await expect(make({ steamId: null }).service.request("u2")).rejects.toMatchObject({
       status: 400,
     });
+    await expect(
+      make({ steamId: null, watchConnections: 1, watchModule: false }).service.request(
+        "u7",
+      ),
+    ).rejects.toMatchObject({ status: 400 });
     await expect(make({ active: true }).service.request("u3")).rejects.toMatchObject({
       status: 409,
     });
+  });
+
+  it("skips only Steam while a Steam job runs and still syncs other sources", async () => {
+    const { service, enqueueAll, startUserSync, pollNow } = make({
+      active: true,
+      watchConnections: 1,
+      musicProviders: ["lastfm"],
+    });
+    await expect(service.request("u8")).resolves.toEqual({ queued: true });
+    expect(enqueueAll).not.toHaveBeenCalled();
+    expect(startUserSync).toHaveBeenCalledWith("u8");
+    expect(pollNow).toHaveBeenCalledWith("u8", "lastfm");
   });
 
   it("releases the cooldown when enqueue fails", async () => {

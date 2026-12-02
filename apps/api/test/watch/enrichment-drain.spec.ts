@@ -38,4 +38,44 @@ describe("watch EnrichmentService drain", () => {
     ]);
     service.onModuleDestroy();
   });
+
+  it("skips TMDB for titles cooling down after repeated failures unless admin bypasses", async () => {
+    vi.useFakeTimers();
+    const flags = {
+      isDomainEnabled: vi.fn(async () => true),
+      isSourceEnabled: vi.fn(async () => true),
+      onChange: () => () => {},
+    };
+    const failedAt = new Date();
+    const failed = { status: "failed", completedAt: failedAt, updatedAt: failedAt };
+    const prisma = {
+      title: {
+        findUnique: vi.fn().mockResolvedValue({ id: "t1", metadataSyncedAt: null }),
+      },
+      titleEnrichmentJob: {
+        findMany: vi.fn().mockResolvedValue([failed, failed, failed]),
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: "job-1" }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+    };
+    const tmdb = { configured: vi.fn().mockReturnValue(false) };
+    const service = new EnrichmentService(
+      prisma as unknown as PrismaService,
+      {} as CatalogService,
+      tmdb as unknown as TmdbService,
+      flags as unknown as FeatureFlagsService,
+    );
+
+    service.enqueueTitle("t1", { force: true });
+    await vi.runAllTimersAsync();
+    expect(prisma.titleEnrichmentJob.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.titleEnrichmentJob.create).not.toHaveBeenCalled();
+
+    service.enqueueTitle("t1", { force: true, bypassCooldown: true });
+    await vi.runAllTimersAsync();
+    expect(prisma.titleEnrichmentJob.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.titleEnrichmentJob.create).toHaveBeenCalledTimes(1);
+    service.onModuleDestroy();
+  });
 });

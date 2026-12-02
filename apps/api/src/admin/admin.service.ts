@@ -38,6 +38,7 @@ import {
 import { isDemoEmail } from "@questorylabs/shared";
 import type { FeatureSource, PatchFeatureFlags } from "@questorylabs/shared";
 import { FeatureFlagsService } from "../features/feature-flags.service";
+import { missingSourceEnv } from "../features/source-env-requirements";
 import { EnterpriseProxyService } from "../enterprise/enterprise-proxy.service";
 import { normalizeEmail } from "../auth/abuse/disposable-emails";
 import {
@@ -172,6 +173,15 @@ export class AdminService {
   }
 
   async patchSettings(body: PatchFeatureFlags) {
+    for (const [source, enabled] of Object.entries(body.sources ?? {})) {
+      if (enabled !== true) continue;
+      const missing = missingSourceEnv(source as FeatureSource);
+      if (missing.length > 0) {
+        throw new BadRequestException(
+          `Cannot enable ${source}: missing env ${missing.join(", ")}`,
+        );
+      }
+    }
     if (typeof body.signupEnabled === "boolean") {
       await setSignupEnabled(this.prisma, body.signupEnabled);
     }

@@ -14,6 +14,7 @@ export const FlagToggle = ({
   origin,
   enabled,
   busy,
+  locked = false,
   onToggle,
   dotClassName,
 }: {
@@ -22,6 +23,7 @@ export const FlagToggle = ({
   origin?: FeatureFlagOrigin;
   enabled: boolean;
   busy: boolean;
+  locked?: boolean;
   onToggle: () => void;
   dotClassName?: string;
 }) => (
@@ -41,7 +43,7 @@ export const FlagToggle = ({
       role="switch"
       aria-checked={enabled}
       aria-label={label}
-      disabled={busy}
+      disabled={busy || locked}
       onClick={onToggle}
       className="group mt-0.5 inline-flex min-h-10 shrink-0 cursor-pointer items-center border-0 bg-transparent p-0 disabled:cursor-not-allowed disabled:opacity-60"
     >

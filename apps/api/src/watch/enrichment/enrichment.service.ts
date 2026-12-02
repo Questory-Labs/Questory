@@ -7,6 +7,10 @@ import { TmdbService } from "../tmdb/tmdb.service";
 import { FeatureFlagsService } from "../../features/feature-flags.service";
 import { FlagResume } from "../../features/flag-resume";
 import { ingestTmdbSeasons, showStatusFields } from "./season-ingest";
+import {
+  ENRICHMENT_HISTORY_TAKE,
+  enrichmentCooldownUntil,
+} from "../../lib/enrichment-cooldown";
 
 const FRESH_MS = 7 * 24 * 60 * 60 * 1000;
 /** Cap startup backfill so we don't hammer TMDB after a large import. */
@@ -17,6 +21,7 @@ export class EnrichmentService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(EnrichmentService.name);
   private queue: string[] = [];
   private readonly forceIds = new Set<string>();
+  private readonly bypassCooldownIds = new Set<string>();
   private running = false;
   private readonly flagResume: FlagResume;
 
@@ -41,8 +46,12 @@ export class EnrichmentService implements OnModuleInit, OnModuleDestroy {
     this.flagResume.dispose();
   }
 
-  enqueueTitle(titleId: string, opts?: { force?: boolean }) {
+  enqueueTitle(
+    titleId: string,
+    opts?: { force?: boolean; bypassCooldown?: boolean },
+  ) {
     if (opts?.force) this.forceIds.add(titleId);
+    if (opts?.bypassCooldown) this.bypassCooldownIds.add(titleId);
     if (!this.queue.includes(titleId)) this.queue.push(titleId);
     void this.drain();
   }
@@ -105,18 +114,31 @@ export class EnrichmentService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private async coolingDown(titleId: string) {
+    const history = await this.prisma.titleEnrichmentJob.findMany({
+      where: { titleId },
+      orderBy: { createdAt: "desc" },
+      take: ENRICHMENT_HISTORY_TAKE,
+      select: { status: true, completedAt: true, updatedAt: true },
+    });
+    return enrichmentCooldownUntil(history) !== null;
+  }
+
   private async enrichOne(titleId: string) {
     const title = await this.prisma.title.findUnique({ where: { id: titleId } });
     if (!title) {
       this.forceIds.delete(titleId);
+      this.bypassCooldownIds.delete(titleId);
       return;
     }
 
     const force = this.forceIds.delete(titleId);
+    const bypassCooldown = this.bypassCooldownIds.delete(titleId);
     const recentlySynced =
       title.metadataSyncedAt &&
       Date.now() - title.metadataSyncedAt.getTime() < FRESH_MS;
     if (recentlySynced && !force) return;
+    if (!bypassCooldown && (await this.coolingDown(titleId))) return;
 
     const requeued = await this.prisma.titleEnrichmentJob.findFirst({
       where: { titleId, status: "pending" },

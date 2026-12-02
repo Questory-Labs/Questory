@@ -5,13 +5,8 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { timingSafeEqual } from "node:crypto";
-import { TraktService } from "../trakt/trakt.service";
-import { AnilistService } from "../anilist/anilist.service";
-import { MalService } from "../mal/mal.service";
-import { KitsuService } from "../kitsu/kitsu.service";
-import { BangumiService } from "../bangumi/bangumi.service";
-import { ShikimoriService } from "../shikimori/shikimori.service";
 import { LetterboxdScrapeSyncService } from "../letterboxd/letterboxd-scrape-sync.service";
+import { WatchSyncQueue } from "../sync/watch-sync.queue";
 
 function safeStringEqual(a: string, b: string): boolean {
   const ba = Buffer.from(a);
@@ -23,12 +18,7 @@ function safeStringEqual(a: string, b: string): boolean {
 @Controller("watch/internal/cron")
 export class InternalController {
   constructor(
-    private readonly trakt: TraktService,
-    private readonly anilist: AnilistService,
-    private readonly mal: MalService,
-    private readonly kitsu: KitsuService,
-    private readonly bangumi: BangumiService,
-    private readonly shikimori: ShikimoriService,
+    private readonly queue: WatchSyncQueue,
     private readonly letterboxd: LetterboxdScrapeSyncService,
   ) {}
 
@@ -44,37 +34,37 @@ export class InternalController {
   @Post("trakt-sync")
   async traktSync(@Headers("authorization") auth?: string) {
     this.assertCron(auth);
-    return this.trakt.syncHistory();
+    return this.queue.enqueueConnected("trakt");
   }
 
   @Post("anilist-sync")
   async anilistSync(@Headers("authorization") auth?: string) {
     this.assertCron(auth);
-    return this.anilist.syncList();
+    return this.queue.enqueueConnected("anilist");
   }
 
   @Post("mal-sync")
   async malSync(@Headers("authorization") auth?: string) {
     this.assertCron(auth);
-    return this.mal.syncList();
+    return this.queue.enqueueConnected("mal");
   }
 
   @Post("kitsu-sync")
   async kitsuSync(@Headers("authorization") auth?: string) {
     this.assertCron(auth);
-    return this.kitsu.syncList();
+    return this.queue.enqueueConnected("kitsu");
   }
 
   @Post("bangumi-sync")
   async bangumiSync(@Headers("authorization") auth?: string) {
     this.assertCron(auth);
-    return this.bangumi.syncList();
+    return this.queue.enqueueConnected("bangumi");
   }
 
   @Post("shikimori-sync")
   async shikimoriSync(@Headers("authorization") auth?: string) {
     this.assertCron(auth);
-    return this.shikimori.syncList();
+    return this.queue.enqueueConnected("shikimori");
   }
 
   @Post("letterboxd-scrape")

@@ -59,7 +59,7 @@ export class AdminEnrichmentService {
       data: { status: "pending", lastError: null, completedAt: null },
     });
     for (const trackId of new Set(rows.map((r) => r.trackId))) {
-      await this.music.enqueueTrack(trackId);
+      await this.music.enqueueTrack(trackId, { bypassCooldown: true });
     }
     return { ok: true as const, domain: "music" as const, requeued: count };
   }
@@ -81,7 +81,7 @@ export class AdminEnrichmentService {
       data: { status: "pending", lastError: null, completedAt: null },
     });
     for (const titleId of new Set(rows.map((r) => r.titleId))) {
-      this.watch.enqueueTitle(titleId, { force: true });
+      this.watch.enqueueTitle(titleId, { force: true, bypassCooldown: true });
     }
     return { ok: true as const, domain: "watch" as const, requeued: count };
   }

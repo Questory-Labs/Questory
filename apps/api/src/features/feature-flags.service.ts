@@ -1,4 +1,9 @@
-import { ForbiddenException, Injectable, Logger } from "@nestjs/common";
+import {
+  ForbiddenException,
+  Injectable,
+  Logger,
+  OnModuleInit,
+} from "@nestjs/common";
 import {
   FEATURE_DOMAINS,
   FEATURE_SOURCES,
@@ -19,6 +24,7 @@ import {
   featureConfigKey,
   sourceConfigKey,
 } from "./features.constants";
+import { missingSourceEnv } from "./source-env-requirements";
 
 export type ResolvedFlags = {
   domains: AdminDomainFlags;
@@ -41,13 +47,24 @@ function domainEnvNames(domain: FeatureDomain): [string, string] {
 }
 
 @Injectable()
-export class FeatureFlagsService {
+export class FeatureFlagsService implements OnModuleInit {
   private readonly logger = new Logger(FeatureFlagsService.name);
   private snapshot: ResolvedFlags | null = null;
   private loadedAt = 0;
   private readonly listeners = new Set<() => void>();
 
   constructor(private readonly prisma: PrismaService) {}
+
+  onModuleInit() {
+    for (const source of FEATURE_SOURCES) {
+      const missing = missingSourceEnv(source);
+      if (missing.length > 0) {
+        this.logger.warn(
+          `Integration "${source}" disabled: missing env ${missing.join(", ")}`,
+        );
+      }
+    }
+  }
 
   invalidate() {
     this.snapshot = null;
@@ -201,11 +218,13 @@ export class FeatureFlagsService {
     if (!this.snapshot) {
       this.snapshot = this.resolve({});
     }
-    const flag: FlagWithOrigin = { enabled, origin: "db" };
     if (kind === "domain") {
-      this.snapshot.domains[id as FeatureDomain] = flag;
+      this.snapshot.domains[id as FeatureDomain] = { enabled, origin: "db" };
     } else {
-      this.snapshot.sources[id as FeatureSource] = flag;
+      this.snapshot.sources[id as FeatureSource] = this.resolveSource(
+        id as FeatureSource,
+        enabled ? "true" : "false",
+      );
     }
     this.loadedAt = Date.now();
   }
@@ -217,7 +236,7 @@ export class FeatureFlagsService {
     }
     const sources = {} as AdminSourceFlags;
     for (const source of FEATURE_SOURCES) {
-      sources[source] = this.resolveSource(map[sourceConfigKey(source)]);
+      sources[source] = this.resolveSource(source, map[sourceConfigKey(source)]);
     }
     return {
       domains,
@@ -245,7 +264,13 @@ export class FeatureFlagsService {
     return { enabled: false, origin: "default" };
   }
 
-  private resolveSource(stored: string | undefined): FlagWithOrigin {
+  private resolveSource(
+    source: FeatureSource,
+    stored: string | undefined,
+  ): FlagWithOrigin {
+    if (missingSourceEnv(source).length > 0) {
+      return { enabled: false, origin: "env" };
+    }
     if (stored === "true" || stored === "false") {
       return { enabled: stored === "true", origin: "db" };
     }

@@ -118,4 +118,18 @@ describe("AdminSettingsView", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Trakt" }));
     expect(submit).toHaveBeenCalledWith({ sources: { trakt: false } });
   });
+
+  it("locks source switches whose env is missing", () => {
+    renderView({
+      settings: resource<Settings>({
+        empty: false,
+        failed: false,
+        value: {
+          ...settingsValue,
+          sources: { ...settingsValue.sources, trakt: flag(false, "env") },
+        },
+      }),
+    });
+    expect(screen.getByRole("switch", { name: "Trakt" })).toBeDisabled();
+  });
 });

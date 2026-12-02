@@ -25,6 +25,7 @@ import { resolveListSyncHalves } from "../../features/list-sync-scope";
 import type { ListSyncScope } from "@questorylabs/shared";
 import { isDroppedListStatus } from "../catalog/list-status";
 import { disconnectSourceConnection } from "../lib/disconnect";
+import { throwIfRateLimited } from "../../lib/provider-rate-limit";
 
 const SYNC_ERROR_MAX = 300;
 
@@ -194,6 +195,7 @@ export class AnilistService {
 
   private async readGql<T>(res: Response, label: string): Promise<T> {
     if (!res.ok) {
+      throwIfRateLimited(res, "AniList");
       throw new BadRequestException(
         `AniList ${label} request failed (${res.status}): ${(await res.text()).slice(0, 200)}`,
       );

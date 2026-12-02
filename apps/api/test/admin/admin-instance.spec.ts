@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminService } from "../../src/admin/admin.service";
 import {
   domainHealth,
@@ -107,6 +107,7 @@ function makeService(
 }
 
 describe("AdminService instance data", () => {
+  afterEach(() => vi.unstubAllEnvs());
   const abuse = {
     getMetrics: () => ({ rateLimited: 2 }),
     getLimits: () => [{ key: "loginIp", max: 20, windowSeconds: 900 }],
@@ -148,6 +149,33 @@ describe("AdminService instance data", () => {
     const service = makeService(prisma, { abuse, flags });
     const result = await service.getSettings();
     expect(result.limits).toEqual([{ key: "loginIp", max: 20, windowSeconds: 900 }]);
+  });
+
+  it("patchSettings rejects enabling a source with missing env before any write", async () => {
+    vi.stubEnv("TRAKT_CLIENT_ID", "");
+    vi.stubEnv("TRAKT_CLIENT_SECRET", "");
+    const upsert = vi.fn();
+    const flags = { setSource: vi.fn(), setDomain: vi.fn() };
+    const service = makeService({ appConfig: { upsert } }, { flags });
+    await expect(
+      service.patchSettings({
+        signupEnabled: true,
+        features: { watch: true },
+        sources: { trakt: true },
+      }),
+    ).rejects.toThrow("Cannot enable trakt: missing env TRAKT_CLIENT_ID, TRAKT_CLIENT_SECRET");
+    expect(upsert).not.toHaveBeenCalled();
+    expect(flags.setDomain).not.toHaveBeenCalled();
+    expect(flags.setSource).not.toHaveBeenCalled();
+  });
+
+  it("patchSettings still allows disabling a source with missing env", async () => {
+    vi.stubEnv("TRAKT_CLIENT_ID", "");
+    const flags = { setSource: vi.fn() };
+    const service = makeService({}, { flags });
+    vi.spyOn(service, "getSettings").mockResolvedValue({} as never);
+    await service.patchSettings({ sources: { trakt: false } });
+    expect(flags.setSource).toHaveBeenCalledWith("trakt", false);
   });
 
   it("listUsers reports failing sync count, latest sync and modules", async () => {

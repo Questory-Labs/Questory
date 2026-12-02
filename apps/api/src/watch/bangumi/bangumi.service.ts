@@ -29,6 +29,7 @@ import { resolveListSyncHalves } from "../../features/list-sync-scope";
 import type { ListSyncScope } from "@questorylabs/shared";
 import { isDroppedListStatus } from "../catalog/list-status";
 import { disconnectSourceConnection } from "../lib/disconnect";
+import { throwIfRateLimited } from "../../lib/provider-rate-limit";
 
 type BangumiCollection = {
   type: number;
@@ -314,6 +315,7 @@ export class BangumiService {
         { headers: this.headers(token) },
       );
       if (!res.ok) {
+        throwIfRateLimited(res, "Bangumi");
         throw new Error(
           `Bangumi collections: ${res.status} ${(await res.text()).slice(0, 200)}`,
         );

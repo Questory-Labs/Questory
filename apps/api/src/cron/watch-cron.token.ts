@@ -9,4 +9,5 @@ export type WatchCronSync = {
   runBangumiSync: () => Promise<unknown>;
   runShikimoriSync: () => Promise<unknown>;
   runLetterboxdScrape: () => Promise<unknown>;
+  startUserSync: (userId: string) => Promise<string[]>;
 };

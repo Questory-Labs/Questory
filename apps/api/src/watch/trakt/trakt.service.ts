@@ -17,6 +17,7 @@ import { providerFetch } from "../../lib/qhttp-outbound";
 import { FeatureFlagsService } from "../../features/feature-flags.service";
 import { disconnectSourceConnection } from "../lib/disconnect";
 import { TRAKT_MAX_PAGES, TRAKT_REQUEST_TIMEOUT_MS } from "./trakt.constants";
+import { throwIfRateLimited } from "../../lib/provider-rate-limit";
 
 type TraktIds = {
   trakt?: number;
@@ -258,6 +259,7 @@ export class TraktService {
       signal: AbortSignal.timeout(TRAKT_REQUEST_TIMEOUT_MS),
     });
     if (!res.ok) {
+      throwIfRateLimited(res, "Trakt");
       const text = await res.text();
       throw new Error(`Trakt GET ${path}: ${res.status} ${text.slice(0, 200)}`);
     }

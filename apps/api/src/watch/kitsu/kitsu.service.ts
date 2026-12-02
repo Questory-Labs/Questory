@@ -21,6 +21,7 @@ import { resolveListSyncHalves } from "../../features/list-sync-scope";
 import type { ListSyncScope } from "@questorylabs/shared";
 import { isDroppedListStatus } from "../catalog/list-status";
 import { disconnectSourceConnection } from "../lib/disconnect";
+import { throwIfRateLimited } from "../../lib/provider-rate-limit";
 
 type KitsuLibraryEntry = {
   id: string;
@@ -268,6 +269,7 @@ export class KitsuService {
       },
     });
     if (!res.ok) {
+      throwIfRateLimited(res, "Kitsu");
       throw new Error(
         `Kitsu GET ${path}: ${res.status} ${(await res.text()).slice(0, 200)}`,
       );

@@ -20,7 +20,7 @@ describe("AdminUserOpsService", () => {
     getSteamId.mockReset().mockResolvedValue("steam-1");
     enqueueAll.mockReset().mockResolvedValue({ ok: true });
     refreshPrices.mockReset().mockResolvedValue({ ok: true });
-    enqueueTrack.mockReset().mockResolvedValue(undefined);
+    enqueueTrack.mockReset().mockResolvedValue(true);
     syncHistory.mockReset().mockResolvedValue({ ok: true });
 
     const prisma = {
@@ -76,5 +76,11 @@ describe("AdminUserOpsService", () => {
     expect(listenFindMany).toHaveBeenCalled();
     expect(enqueueTrack).toHaveBeenCalledWith("track-1");
     expect(result).toEqual({ ok: true, enqueued: 1, userId: "user-1" });
+  });
+
+  it("does not count tracks skipped by the enrichment cooldown", async () => {
+    enqueueTrack.mockResolvedValue(false);
+    const result = await service.syncTarget("user-1", "music");
+    expect(result).toEqual({ ok: true, enqueued: 0, userId: "user-1" });
   });
 });
