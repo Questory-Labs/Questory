@@ -53,6 +53,19 @@ describe("Dialog", () => {
     expect(screen.getByRole("dialog").closest(".hatch-shadow")).toBeTruthy();
   });
 
+  it("portals to document.body so ancestor stacking contexts cannot cover it", () => {
+    const { container } = render(
+      <div style={{ transform: "translateZ(0)" }}>
+        <Dialog open onClose={() => undefined} title="Confirm">
+          Body
+        </Dialog>
+      </div>,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(container.contains(dialog)).toBe(false);
+    expect(dialog.closest(".fixed")?.parentElement).toBe(document.body);
+  });
+
   it("uses an opaque dialog face, not the translucent panel wash", () => {
     render(
       <Dialog open onClose={() => undefined} title="Confirm">

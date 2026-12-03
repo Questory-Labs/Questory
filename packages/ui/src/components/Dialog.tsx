@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../cn";
 import { Button } from "./Button";
@@ -53,9 +54,9 @@ export function Dialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div className={dialogOverlayVariants()}>
       <button
         type="button"
@@ -93,6 +94,7 @@ export function Dialog({
           <div className="px-6 py-5">{children}</div>
         </div>
       </HatchShadow>
-    </div>
+    </div>,
+    document.body,
   );
 }
