@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { LibraryEntry } from "@questorylabs/shared";
 import { LibraryGameHero } from "./LibraryGameHero";
 
@@ -25,6 +25,8 @@ const entry: LibraryEntry = {
 };
 
 describe("LibraryGameHero", () => {
+  afterEach(cleanup);
+
   it("shows playtime, play, and a back link", () => {
     render(<LibraryGameHero entry={entry} />);
     expect(screen.getByRole("heading", { name: "Portal" })).toBeInTheDocument();
