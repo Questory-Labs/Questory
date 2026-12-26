@@ -59,8 +59,8 @@ export const SOURCE_FLAG_GROUPS: Array<{
       },
       {
         id: "spotify",
-        label: "Spotify import",
-        hint: "Streaming_History_Audio JSON import only — not OAuth.",
+        label: "Spotify",
+        hint: "Account connections with user-owned Client IDs, and Streaming_History_Audio JSON import.",
       },
       {
         id: "musicbrainz",

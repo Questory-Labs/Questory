@@ -123,6 +123,14 @@ function scrobblerStatus(): MusicScrobblerStatus {
       listenbrainz: { configured: true, enabled: true },
       listenbrainz_custom: { configured: true, enabled: true },
     },
+    streaming: null,
+    streamingProviders: {
+      spotify: {
+        configured: true,
+        enabled: true,
+        redirectUri: "http://127.0.0.1:4000/v1/music/scrobbler/callback/spotify",
+      },
+    },
   } satisfies MusicScrobblerStatus;
 }
 

@@ -27,6 +27,25 @@ type RequestUserData = {
   page: number;
 };
 
+export type ScrapeFailure = { url: string; message: string };
+
+export class ScrapeFailedError extends Error {
+  constructor(readonly failures: ScrapeFailure[]) {
+    super(
+      `Scrape failed: ${failures.map((f) => `${f.url}: ${f.message}`).join("; ")}`,
+    );
+    this.name = "ScrapeFailedError";
+  }
+}
+
+function failureMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function throwIfFailed(failures: ScrapeFailure[]): void {
+  if (failures.length) throw new ScrapeFailedError(failures);
+}
+
 @Injectable()
 export class ScraperEngineService {
   private readonly logger = new Logger(ScraperEngineService.name);
@@ -76,6 +95,7 @@ export class ScraperEngineService {
     onPage: ScraperRunOptions["onPage"],
   ): Promise<void> {
     let shouldStop = false;
+    const failures: ScrapeFailure[] = [];
     const headers = this.buildHeaders(definition);
     const delayMs = definition.limits.requestDelayMs;
 
@@ -138,6 +158,9 @@ export class ScraperEngineService {
             ]);
           }
         },
+        failedRequestHandler({ request, error }) {
+          failures.push({ url: request.url, message: failureMessage(error) });
+        },
       });
 
       const startUrl = this.pageUrl(definition, macros, 1);
@@ -145,6 +168,8 @@ export class ScraperEngineService {
         { url: startUrl, userData: { page: 1 } satisfies RequestUserData },
       ]);
     });
+
+    throwIfFailed(failures);
 
     if (delayMs > 0) {
       this.logger.debug(`Cheerio crawl finished (delay config ${delayMs}ms)`);
@@ -158,6 +183,7 @@ export class ScraperEngineService {
     onPage: ScraperRunOptions["onPage"],
   ): Promise<void> {
     let shouldStop = false;
+    const failures: ScrapeFailure[] = [];
     const headers = this.buildHeaders(definition);
 
     await withIsolatedRequestQueue(async (requestQueue) => {
@@ -235,17 +261,19 @@ export class ScraperEngineService {
           }
         },
         failedRequestHandler({ request, error }) {
-          const message =
-            error instanceof Error ? error.message : String(error);
+          const message = failureMessage(error);
           if (
             message.includes("Executable doesn't exist") ||
             message.includes("browserType.launch")
           ) {
-            throw new Error(
-              "Playwright browser not installed. Run: pnpm --filter @questorylabs/api exec playwright install chromium",
-            );
+            failures.push({
+              url: request.url,
+              message:
+                "Playwright browser not installed. Run: pnpm --filter @questorylabs/api exec playwright install chromium",
+            });
+            return;
           }
-          throw error;
+          failures.push({ url: request.url, message });
         },
       });
 
@@ -254,5 +282,7 @@ export class ScraperEngineService {
         { url: startUrl, userData: { page: 1 } satisfies RequestUserData },
       ]);
     });
+
+    throwIfFailed(failures);
   }
 }

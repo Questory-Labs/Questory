@@ -1,6 +1,11 @@
-import { BadRequestException, NotFoundException } from "@nestjs/common";
+import {
+  BadGatewayException,
+  BadRequestException,
+  NotFoundException,
+} from "@nestjs/common";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LETTERBOXD_SCRAPER_DEFINITION } from "../../src/scraper/letterboxd-default-config";
+import { ScrapeFailedError } from "../../src/scraper/scraper-engine.service";
 import { ScraperProvidersService } from "../../src/scraper/scraper-providers.service";
 
 describe("ScraperProvidersService", () => {
@@ -181,6 +186,31 @@ describe("ScraperProvidersService", () => {
     await expect(
       service.publishIteration("letterboxd", "draft-1"),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it("surfaces scrape failures from test runs as bad gateway", async () => {
+    prisma.scraperProvider.findUnique.mockResolvedValue({
+      ...providerRow,
+      iterations: [],
+    });
+    prisma.scraperIteration.findFirst.mockResolvedValue({
+      id: "draft-1",
+      providerId: "prov-1",
+      version: 2,
+      status: "draft",
+      configJson: JSON.stringify(LETTERBOXD_SCRAPER_DEFINITION),
+    });
+    engine.run.mockRejectedValue(
+      new ScrapeFailedError([
+        { url: "https://letterboxd.com/x/diary/page/1/", message: "403" },
+      ]),
+    );
+
+    const result = service.testIteration("letterboxd", "draft-1", {
+      macros: { letterboxdId: "x" },
+    });
+    await expect(result).rejects.toBeInstanceOf(BadGatewayException);
+    await expect(result).rejects.toThrow(/letterboxd\.com\/x\/diary\/page\/1\/: 403/);
   });
 
   it("throws for unknown provider", async () => {

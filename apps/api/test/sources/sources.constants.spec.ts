@@ -28,7 +28,7 @@ describe("SOURCE_DOMAIN_PROVIDERS", () => {
   it("lists the expected providers per domain", () => {
     const names = (domain: keyof typeof SOURCE_DOMAIN_PROVIDERS) =>
       SOURCE_DOMAIN_PROVIDERS[domain].map((p) => p.provider);
-    expect(names("music")).toEqual(["lastfm", "music_ingest"]);
+    expect(names("music")).toEqual(["lastfm", "spotify", "music_ingest"]);
     expect(names("watch")).toEqual([
       "trakt",
       "anilist",

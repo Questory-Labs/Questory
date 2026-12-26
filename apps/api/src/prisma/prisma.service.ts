@@ -1,5 +1,6 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { PrismaClient } from "../generated/prisma/client";
+import { pgPoolConfig } from "../lib/db-connection";
 
 function resolveDbProvider(): "sqlite" | "postgresql" {
   const explicit = (process.env.DATABASE_PROVIDER || "").toLowerCase().trim();
@@ -25,7 +26,7 @@ function createAdapter() {
   if (resolveDbProvider() === "postgresql") {
     const { PrismaPg } =
       require("@prisma/adapter-pg") as typeof import("@prisma/adapter-pg");
-    return new PrismaPg({ connectionString: url });
+    return new PrismaPg(pgPoolConfig(url));
   }
 
   const { PrismaBetterSqlite3 } = require("@prisma/adapter-better-sqlite3") as typeof import("@prisma/adapter-better-sqlite3");

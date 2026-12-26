@@ -1,20 +1,15 @@
 import nodemailer, { type Transporter } from "nodemailer";
 import type { EmailChannelConfig } from "@questorylabs/shared";
+import { renderMail } from "@questorylabs/shared/mail";
 import {
   NOTIFICATION_DELIVERY_TIMEOUT_MS,
   absoluteHref,
+  publicWebUrl,
   type DeliveryMessage,
 } from "./notification-delivery.constants";
 
 let transporter: Transporter | null = null;
 let transporterUrl = "";
-
-const escapeHtml = (value: string) =>
-  value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 
 function getTransporter(): Transporter {
   const url = (process.env.SMTP_URL || "").trim();
@@ -31,19 +26,24 @@ function getTransporter(): Transporter {
   return transporter;
 }
 
-export function emailMessage(config: EmailChannelConfig, message: DeliveryMessage) {
+function renderMessage(message: DeliveryMessage) {
   const url = absoluteHref(message.href);
-  const body = message.body || "";
-  const text = [message.title, body, url].filter(Boolean).join("\n\n");
-  const html = [
-    `<p><strong>${escapeHtml(message.title)}</strong></p>`,
-    body ? `<p>${escapeHtml(body)}</p>` : "",
-    url ? `<p><a href="${escapeHtml(url)}">Open in Questory</a></p>` : "",
-  ].join("");
+  if (message.type === "verify" && url) return renderMail("verify-email", { url });
+  return renderMail("notification", {
+    type: message.type,
+    title: message.title,
+    body: message.body,
+    url,
+    settingsUrl: `${publicWebUrl()}/settings/profile`,
+  });
+}
+
+export function emailMessage(config: EmailChannelConfig, message: DeliveryMessage) {
+  const { subject, text, html } = renderMessage(message);
   return {
     from: (process.env.SMTP_FROM || "").trim() || "Questory <no-reply@localhost>",
     to: config.address,
-    subject: `Questory: ${message.title}`.slice(0, 200),
+    subject,
     text,
     html,
   };

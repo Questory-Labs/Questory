@@ -15,16 +15,10 @@ import { useState } from "react";
 import { Button, Dialog } from "@/components/ui";
 import { musicFetch } from "@/lib/music";
 import { SCROBBLER_STATUS_ID } from "../music.settings.constants";
+import { formatWhen } from "../music.settings.utils";
 import { MusicSourceCard, MusicStatusPill } from "./MusicSourceCard";
 import { ScrobblerConnectForm } from "./ScrobblerConnectForm";
 import { ScrobblerModePicker } from "./ScrobblerModePicker";
-
-const formatWhen = (iso: string | null): string => {
-  if (!iso) return "never";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "never";
-  return date.toLocaleString();
-};
 
 const errorText = (label: string, error: string) =>
   error === "auth_failed" ? `${label} session expired. Reconnect to keep scrobbling.` : error;

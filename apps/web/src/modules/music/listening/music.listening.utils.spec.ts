@@ -48,6 +48,7 @@ describe("music listening utils", () => {
 
   it("maps submission clients to sources", () => {
     expect(listenSourceOf("questory_lastfm")).toBe("lastfm");
+    expect(listenSourceOf("questory_spotify")).toBe("spotify");
     expect(listenSourceOf("spotify_import")).toBe("imports");
     expect(listenSourceOf(null)).toBe("listenbrainz");
     expect(listenSourceOf("multi-scrobbler")).toBe("listenbrainz");

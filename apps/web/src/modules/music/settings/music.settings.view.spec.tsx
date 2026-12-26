@@ -40,6 +40,7 @@ const baseProps = (): MusicSettingsViewProps => ({
   nativeLocked: false,
   scrobblerFlash: null,
   showScrobbler: true,
+  showStreaming: true,
   showListenbrainzIngest: true,
   showMusicImports: true,
   fileName: null,

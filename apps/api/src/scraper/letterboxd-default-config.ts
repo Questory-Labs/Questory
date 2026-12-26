@@ -5,8 +5,6 @@ export const LETTERBOXD_SCRAPER_DEFINITION: ScraperDefinition = {
   engine: "cheerio",
   startUrl:
     "https://letterboxd.com/{{user.letterboxdId}}/diary/",
-  userAgent:
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
   limits: {
     maxPages: 50,
     maxRequestsPerMinute: 20,

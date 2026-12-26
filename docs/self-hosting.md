@@ -244,6 +244,20 @@ SCROBBLER_CALLBACK_BASE_URL=http://localhost:4000/v1/music/scrobbler/callback
 # SCROBBLER_ALLOW_PRIVATE_HOSTS=false
 ```
 
+### Spotify
+
+Each user connects Spotify with their own app, so the server needs no Spotify key. Set `SCROBBLER_CALLBACK_BASE_URL`; the **Spotify** feature flag turns connections and Spotify history imports on or off together.
+
+1. The user creates an app in the [Spotify developer dashboard](https://developer.spotify.com/dashboard) with Web API selected. The app owner needs Spotify Premium.
+2. They add the redirect URI shown on Music → Sources (`SCROBBLER_CALLBACK_BASE_URL/spotify`). Spotify accepts `https://` or a loopback IP but not `localhost`, so Questory swaps `http://localhost` for `http://127.0.0.1`.
+3. They paste the Client ID and sign in. No client secret is used.
+
+Recently played tracks are polled every 5 minutes. Spotify returns at most 50 plays per request, excludes podcasts, and requires signing in again every 6 months.
+
+A user can have one streaming service and one scrobbler connected together. A play that arrives from both is stored once, matched by track and time. Spotify plays go to the scrobbler only when the user turns on forwarding. ListenBrainz ingest is disabled while Spotify is connected.
+
+### Callback and custom servers
+
 The web-auth callback is `SCROBBLER_CALLBACK_BASE_URL/<provider>` (`librefm` or `lastfm_custom`). Last.fm keeps its own `LASTFM_REDIRECT_URI`.
 
 Custom server URLs must be `https://` and resolve to a public address. Set `SCROBBLER_ALLOW_PRIVATE_HOSTS=true` to allow LAN servers (Maloja, Koito, a local multi-scrobbler). This relaxes the SSRF guard for scrobbler URLs only, so enable it only when every user of the instance is trusted. `NOTIFICATIONS_ALLOW_PRIVATE_HOSTS` does not apply to scrobblers. Custom API keys, secrets and tokens are stored encrypted like Last.fm sessions.
@@ -253,7 +267,7 @@ Custom server URLs must be `https://` and resolve to a public address. Set `SCRO
 Every connection has a mode, changeable after connecting:
 
 - **Import**: poll the account for new listens (the only mode before this feature; existing connections stay on it).
-- **Forward**: send listens that reach Questory (ListenBrainz ingest, history file imports) to the account. Forward-only keeps ListenBrainz ingest working, so multi-scrobbler can feed Questory while Questory relays to Last.fm, Libre.fm or ListenBrainz.
+- **Forward**: send listens that reach Questory (ListenBrainz ingest, history file imports, and Spotify when its forwarding is on) to the account. Forward-only keeps ListenBrainz ingest working, so multi-scrobbler can feed Questory while Questory relays to Last.fm, Libre.fm or ListenBrainz.
 - **Both**: import and forward.
 
 Listens are never sent back to the provider they came from. Forwards go through a database outbox drained by the scrobbler loop (in the API or the `scrobbler` worker), batched per provider with retries and backoff. After repeated failures a listen is dropped and the error shows on the connection; an expired session pauses forwarding until the user reconnects. Profile archive restores are not forwarded.

@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mail preview</title>
+<style>
+  :root { color-scheme: dark; --line: #29292d; --muted: #a3a3a8; --accent: #8fd6c4; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-columns: 230px minmax(0, 1fr); background: #18181b; color: #ededee; font: 14px/1.45 system-ui, sans-serif; }
+  nav { border-right: 1px solid var(--line); padding: 16px 10px; overflow: auto; }
+  nav h2 { margin: 16px 10px 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  nav h2:first-child { margin-top: 0; }
+  button { font: inherit; color: inherit; background: none; border: 0; border-radius: 8px; padding: 7px 10px; cursor: pointer; }
+  button:hover { background: #ffffff0d; }
+  button:focus-visible { outline: 2px solid var(--accent); }
+  button[aria-pressed="true"] { background: #ffffff17; }
+  nav button { display: block; width: 100%; text-align: left; }
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+  #inbox { min-width: 0; flex: 1 1 260px; }
+  #inbox > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #subject { font-weight: 600; }
+  #preheader { color: var(--muted); }
+  #stage { flex: 1; min-height: 0; overflow: auto; display: flex; justify-content: center; }
+  iframe { border: 0; width: 100%; height: 100%; }
+  iframe.mobile { width: 375px; border-inline: 1px solid var(--line); }
+  pre { margin: 0; padding: 20px; width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.6 ui-monospace, monospace; }
+  [hidden] { display: none !important; }
+  @media (max-width: 700px) { body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); } nav { max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<nav id="mails" aria-label="Mails"></nav>
+<main>
+  <header>
+    <div id="inbox"><div id="subject"></div><div id="preheader"></div></div>
+    <div id="views" role="group" aria-label="View">
+      <button data-view="desktop">Desktop</button><button data-view="mobile">Mobile</button><button data-view="text">Plain text</button><button data-view="source">HTML</button>
+    </div>
+  </header>
+  <div id="stage"><iframe id="frame" title="Mail" sandbox=""></iframe><pre id="code" hidden></pre></div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  let view = "desktop";
+  let mail = null;
+  let request = 0;
+
+  const selection = () => new URLSearchParams(location.hash.slice(1));
+
+  async function get(path) {
+    const res = await fetch(path);
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error);
+    return body;
+  }
+
+  function show() {
+    for (const b of document.querySelectorAll("[data-view]")) {
+      b.setAttribute("aria-pressed", String(b.dataset.view === view));
+    }
+    if (!mail) return;
+    const framed = view === "desktop" || view === "mobile";
+    $("subject").textContent = mail.subject;
+    $("preheader").textContent = mail.preheader;
+    $("frame").hidden = !framed;
+    $("code").hidden = framed;
+    $("frame").className = view;
+    if (framed) $("frame").srcdoc = mail.html;
+    else $("code").textContent = view === "text" ? mail.text : mail.html;
+  }
+
+  function fail(err) {
+    mail = null;
+    $("subject").textContent = "Could not render this mail";
+    $("preheader").textContent = "";
+    $("frame").hidden = true;
+    $("code").hidden = false;
+    $("code").textContent = err.message;
+  }
+
+  async function load() {
+    const current = ++request;
+    try {
+      const mails = await get("/api/mails");
+      let id = selection().get("id");
+      let sample = selection().get("sample");
+      if (!mails.some((m) => m.id === id && m.samples.includes(sample))) {
+        id = mails[0].id;
+        sample = mails[0].samples[0];
+      }
+      const rendered = await get(`/api/render?${new URLSearchParams({ id, sample })}`);
+      if (current !== request) return;
+      $("mails").replaceChildren(
+        ...mails.flatMap((m) => {
+          const title = document.createElement("h2");
+          title.textContent = m.name;
+          return [
+            title,
+            ...m.samples.map((s) => {
+              const b = document.createElement("button");
+              b.textContent = s;
+              b.setAttribute("aria-pressed", String(m.id === id && s === sample));
+              b.onclick = () => { location.hash = new URLSearchParams({ id: m.id, sample: s }); };
+              return b;
+            }),
+          ];
+        }),
+      );
+      mail = rendered;
+      show();
+    } catch (err) {
+      if (current === request) fail(err);
+    }
+  }
+
+  $("views").onclick = (e) => {
+    if (!e.target.dataset.view) return;
+    view = e.target.dataset.view;
+    show();
+  };
+  addEventListener("hashchange", load);
+  const events = new EventSource("/events");
+  events.onmessage = load;
+  events.onopen = load;
+  show();
+</script>
+</body>
+</html>

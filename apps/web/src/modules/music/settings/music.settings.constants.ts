@@ -5,6 +5,8 @@ export const MUSIC_ACCEPT =
 
 export const SCROBBLER_STATUS_ID = ["music-scrobbler"];
 
+export const SPOTIFY_DASHBOARD_URL = "https://developer.spotify.com/dashboard";
+
 export const SCROBBLER_MODE_OPTIONS: { value: ScrobblerMode; label: string; hint: string }[] = [
   { value: "import", label: "Import", hint: "Poll this account for new listens." },
   { value: "forward", label: "Forward", hint: "Send Questory listens to this account." },

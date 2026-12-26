@@ -8,6 +8,10 @@ describe("listenSourceWhere", () => {
     });
   });
 
+  it("matches the Spotify poller client", () => {
+    expect(listenSourceWhere("spotify")).toEqual({ submissionClient: "questory_spotify" });
+  });
+
   it("matches import clients by suffix", () => {
     expect(listenSourceWhere("imports")).toEqual({
       submissionClient: { endsWith: "_import" },
@@ -20,7 +24,7 @@ describe("listenSourceWhere", () => {
         { submissionClient: null },
         {
           AND: [
-            { submissionClient: { notIn: ["questory_lastfm"] } },
+            { submissionClient: { notIn: ["questory_lastfm", "questory_spotify"] } },
             { NOT: { submissionClient: { endsWith: "_import" } } },
           ],
         },

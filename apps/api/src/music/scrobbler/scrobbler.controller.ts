@@ -18,6 +18,8 @@ import {
   ScrobblerAuthorizeSchema,
   ScrobblerConnectProviderSchema,
   ScrobblerModePatchSchema,
+  SpotifyAuthorizeSchema,
+  StreamingPatchSchema,
   type ScrobblerConnectProvider,
 } from "@questorylabs/shared";
 import type { Response } from "express";
@@ -31,6 +33,7 @@ import {
 import { LastFmAuth } from "./lastfm/lastfm.auth";
 import { webOrigin } from "./lastfm/lastfm.controller";
 import { ListenBrainzRemoteAuth } from "./listenbrainz-remote/listenbrainz-remote.auth";
+import { SpotifyAuth } from "./spotify/spotify.auth";
 import { ScrobblerStatusService } from "./scrobbler.status";
 
 type SessionUser = { userId: string };
@@ -58,6 +61,7 @@ export class ScrobblerController {
     private readonly lastfm: LastFmAuth,
     private readonly audioscrobbler: AudioscrobblerAuth,
     private readonly listenbrainz: ListenBrainzRemoteAuth,
+    private readonly spotify: SpotifyAuth,
   ) {}
 
   @Get("status")
@@ -77,6 +81,52 @@ export class ScrobblerController {
   @UseGuards(SessionUserGuard)
   disconnect(@CurrentMusicUser() user: SessionUser) {
     return this.status.disconnect(user.userId);
+  }
+
+  @Patch("streaming")
+  @UseGuards(SessionUserGuard)
+  async setStreaming(@CurrentMusicUser() user: SessionUser, @Body() body: unknown) {
+    const { forward } = parse(StreamingPatchSchema, body);
+    return this.status.setStreamingForward(user.userId, forward);
+  }
+
+  @Delete("streaming")
+  @UseGuards(SessionUserGuard)
+  disconnectStreaming(@CurrentMusicUser() user: SessionUser) {
+    return this.status.disconnectStreaming(user.userId);
+  }
+
+  @Post("streaming/spotify/authorize")
+  @UseGuards(SessionUserGuard)
+  async authorizeSpotify(@CurrentMusicUser() user: SessionUser, @Body() body: unknown) {
+    const { clientId } = parse(SpotifyAuthorizeSchema, body);
+    return { url: await this.spotify.authorizeUrl(user.userId, clientId) };
+  }
+
+  @Get("callback/spotify")
+  async spotifyCallback(
+    @Query("state") state: string | undefined,
+    @Query("code") code: string | undefined,
+    @Query("error") error: string | undefined,
+    @Res() res: Response,
+  ) {
+    const web = webOrigin();
+    const fail = (reason: string) =>
+      res.redirect(
+        `${web}/sources?tab=music&scrobbler=error&provider=spotify&reason=${reason}`,
+      );
+    if (error) return fail("denied");
+    if (typeof state !== "string" || !AUTH_STATE_PATTERN.test(state)) return fail("invalid_state");
+    if (typeof code !== "string" || !code) return fail("missing_token");
+    try {
+      await this.spotify.complete(state, code);
+    } catch (err) {
+      this.logger.warn(
+        `spotify callback failed: ${err instanceof Error ? err.name : "unknown"}`,
+      );
+      return fail("callback_failed");
+    }
+    return res.redirect(`${web}/sources?tab=music&scrobbler=connected&provider=spotify`);
   }
 
   @Post(":provider/authorize")

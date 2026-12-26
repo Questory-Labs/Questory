@@ -44,6 +44,7 @@ export const listenSourceOf = (
   submissionClient: string | null | undefined,
 ): MusicListenSource => {
   if (submissionClient === "questory_lastfm") return "lastfm";
+  if (submissionClient === "questory_spotify") return "spotify";
   if (submissionClient?.endsWith("_import")) return "imports";
   return "listenbrainz";
 };

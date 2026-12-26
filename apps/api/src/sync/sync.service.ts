@@ -26,6 +26,7 @@ import {
 import { currencyFromCountry, normalizePriceCountry } from "../lib/currency";
 import { isSuspiciousPrice } from "../lib/store-price";
 import { bullmqConnection } from "../lib/redis-connection";
+import { isDbConnectionError, withDbRetry } from "../lib/db-connection";
 import { resolveSyncMode } from "../lib/runtime-config";
 import { parseSteamReleaseDate } from "../lib/steam-dates";
 import { truncateToUtcHour } from "./play-activity";
@@ -65,6 +66,12 @@ type EnqueueResult = {
 /** Shared game metadata: skip Steam enrich when fresher than this. */
 const METADATA_FRESH_MS = 24 * 60 * 60 * 1000;
 const ENRICH_LOCK_TTL_SECONDS = 120;
+
+function syncFailureSummary(err: unknown): string {
+  if (isDbConnectionError(err)) return "Lost connection to the database";
+  if (err instanceof Error && "clientVersion" in err) return "Database error";
+  return (err instanceof Error ? err.message : String(err)).slice(0, 160);
+}
 
 function isMetadataFresh(syncedAt: Date | null | undefined): boolean {
   if (!syncedAt) return false;
@@ -219,41 +226,55 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
 
   private async process(job: Job<SyncJobData>) {
     const { userId, steamId, type, syncJobId, force } = job.data;
-    await this.prisma.syncJob.update({
-      where: { id: syncJobId },
-      data: { status: "running", startedAt: new Date() },
-    });
+    const onRetry = (err: unknown, attempt: number, delayMs: number) => {
+      this.logger.warn(
+        `${type} ${syncJobId} lost the database, retry ${attempt} in ${delayMs}ms: ${err instanceof Error ? err.message : err}`,
+      );
+    };
+    await withDbRetry(
+      () =>
+        this.prisma.syncJob.update({
+          where: { id: syncJobId },
+          data: { status: "running", startedAt: new Date() },
+        }),
+      onRetry,
+    );
     try {
-      if (type === "library-sync") {
-        await this.syncLibrary(userId, steamId, { force });
-      }
-      if (type === "wishlist-sync") await this.syncWishlist(userId, steamId);
-      if (type === "friends-sync") await this.syncFriends(userId, steamId);
-      if (type === "metadata-refresh") {
-        await this.refreshMetadata(userId, steamId, { force });
-      }
-      await this.prisma.syncJob.update({
-        where: { id: syncJobId },
-        data: { status: "completed", finishedAt: new Date(), error: null },
-      });
-      await this.prisma.user.update({
-        where: { id: userId },
-        data: { lastSyncedAt: new Date() },
-      });
+      await withDbRetry(async () => {
+        if (type === "library-sync") {
+          await this.syncLibrary(userId, steamId, { force });
+        }
+        if (type === "wishlist-sync") await this.syncWishlist(userId, steamId);
+        if (type === "friends-sync") await this.syncFriends(userId, steamId);
+        if (type === "metadata-refresh") {
+          await this.refreshMetadata(userId, steamId, { force });
+        }
+      }, onRetry);
+      await withDbRetry(async () => {
+        await this.prisma.syncJob.update({
+          where: { id: syncJobId },
+          data: { status: "completed", finishedAt: new Date(), error: null },
+        });
+        await this.prisma.user.update({
+          where: { id: userId },
+          data: { lastSyncedAt: new Date() },
+        });
+      }, onRetry);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      this.logger.error(`${type} ${syncJobId} failed: ${message}`);
       await this.prisma.syncJob.update({
         where: { id: syncJobId },
         data: { status: "failed", finishedAt: new Date(), error: message },
       });
-      await this.notifySyncFailed(userId, type, message).catch((e: unknown) => {
+      await this.notifySyncFailed(userId, type, syncFailureSummary(err)).catch((e: unknown) => {
         this.logger.warn(`sync-failed notice skipped: ${e instanceof Error ? e.message : e}`);
       });
       throw err;
     }
   }
 
-  private async notifySyncFailed(userId: string, type: SyncJobType, message: string) {
+  private async notifySyncFailed(userId: string, type: SyncJobType, summary: string) {
     const since = new Date(Date.now() - SYNC_FAILED_DEDUPE_MS);
     const existing = await this.prisma.notification.findFirst({
       where: { userId, type: "sync-failed", createdAt: { gte: since } },
@@ -263,7 +284,7 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
     await this.notifications.create(userId, {
       type: "sync-failed",
       title: "Steam sync failed",
-      body: `${type} stopped with: ${message.slice(0, 160)}`,
+      body: `${type} stopped with: ${summary}`,
       href: "/settings/connections",
       meta: { jobType: type },
     });

@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ScrobblerLoop } from "../../src/music/scrobbler/scrobbler.loop";
 import { SCROBBLER_AUTH_FAILED } from "../../src/music/scrobbler/scrobbler.constants";
-import type { ScrobbleSource, SourceConn } from "../../src/music/scrobbler/scrobbler.types";
+import {
+  ScrobblerSessionError,
+  type ScrobbleSource,
+  type SourceConn,
+} from "../../src/music/scrobbler/scrobbler.types";
 
 function conn(overrides: Partial<SourceConn> = {}): SourceConn {
   return {
@@ -31,6 +35,11 @@ describe("ScrobblerLoop", () => {
   const clear = vi.fn();
   const enqueueTrack = vi.fn();
   const acquireLock = vi.fn().mockResolvedValue(true);
+  const releaseLock = vi.fn();
+  const crossSourceDuplicates = vi.fn();
+  const push = vi.fn();
+  const flush = vi.fn();
+  const buffer = vi.fn(() => ({ push, flush }));
 
   const source: ScrobbleSource = {
     id: "lastfm",
@@ -55,23 +64,29 @@ describe("ScrobblerLoop", () => {
     submit.mockReset();
     clear.mockReset();
     enqueueTrack.mockReset();
+    crossSourceDuplicates.mockReset();
+    crossSourceDuplicates.mockResolvedValue(new Set());
+    releaseLock.mockReset();
+    push.mockReset();
+    buffer.mockClear();
     acquireLock.mockReset();
     acquireLock.mockResolvedValue(true);
     upsertListen.mockResolvedValue({ track: { id: "t1" } });
 
     loop = new ScrobblerLoop(
       [source],
-      { listActive, get, updatePoll, forwardedEchoes } as never,
+      { listActive, get, updatePoll, forwardedEchoes, crossSourceDuplicates } as never,
       { upsertListen } as never,
       { submit, clear } as never,
       { enqueueTrack } as never,
-      { acquireLock } as never,
+      { acquireLock, releaseLock } as never,
       {
         isDomainEnabled: async () => true,
         isSourceEnabled: async () => true,
       } as never,
 
       { drain: vi.fn().mockResolvedValue(0) } as never,
+      { buffer } as never,
     );
     // First due is startedAt + stagger; freeze start so ticks are always due.
     (loop as unknown as { startedAt: number }).startedAt = 0;
@@ -224,6 +239,73 @@ describe("ScrobblerLoop", () => {
     );
   });
 
+  describe("two connected sources", () => {
+    const listen = (trackName: string) => ({
+      kind: "listen" as const,
+      meta: { artistName: "A", trackName, listenedAt: new Date(), listenType: "single" },
+    });
+    const spotifyLoop = () => {
+      (loop as unknown as { sourcesById: Map<string, ScrobbleSource> }).sourcesById.set("spotify", {
+        ...source,
+        id: "spotify",
+      });
+    };
+
+    it("stores only plays the other source has not delivered", async () => {
+      get.mockResolvedValue(conn());
+      poll.mockResolvedValue({ observations: [listen("Dup"), listen("New")], nextCursor: "2" });
+      crossSourceDuplicates.mockResolvedValue(new Set([0]));
+      await loop.pollNow("u1", "lastfm");
+      expect(upsertListen).toHaveBeenCalledTimes(1);
+      expect(upsertListen.mock.calls[0][1].trackName).toBe("New");
+      expect(releaseLock).toHaveBeenCalledWith("scrobbler:apply:u1");
+    });
+
+    it("keeps the cursor when the other source is being stored", async () => {
+      get.mockResolvedValue(conn());
+      poll.mockResolvedValue({ observations: [listen("New")], nextCursor: "2" });
+      acquireLock.mockImplementation(async (key: string) => !key.startsWith("scrobbler:apply:"));
+      await loop.pollNow("u1", "lastfm");
+      expect(upsertListen).not.toHaveBeenCalled();
+      expect(updatePoll).not.toHaveBeenCalled();
+      expect(releaseLock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["both", 1],
+      ["import", 0],
+    ])("forwards new Spotify plays in %s mode %i times", async (mode, times) => {
+      spotifyLoop();
+      get.mockResolvedValue(conn({ provider: "spotify", mode }));
+      poll.mockResolvedValue({ observations: [listen("New"), listen("Seen")], nextCursor: "2" });
+      upsertListen
+        .mockResolvedValueOnce({
+          created: true,
+          listen: { id: "l1" },
+          track: { id: "t1" },
+          meta: { trackName: "New" },
+        })
+        .mockResolvedValueOnce({ created: false, listen: { id: "l2" }, track: { id: "t2" } });
+      await loop.pollNow("u1", "spotify");
+      expect(push).toHaveBeenCalledTimes(times);
+      if (times) expect(push).toHaveBeenCalledWith({ listenId: "l1", meta: { trackName: "New" } });
+    });
+
+    it("never forwards plays imported from a scrobbler", async () => {
+      get.mockResolvedValue(conn({ mode: "both" }));
+      poll.mockResolvedValue({ observations: [listen("New")], nextCursor: "2" });
+      await loop.pollNow("u1", "lastfm");
+      expect(buffer).not.toHaveBeenCalled();
+    });
+
+    it("marks the connection expired when its session cannot be renewed", async () => {
+      get.mockResolvedValue(conn());
+      ensureSession.mockRejectedValueOnce(new ScrobblerSessionError("expired", "stored"));
+      await loop.pollNow("u1", "lastfm");
+      expect(updatePoll).toHaveBeenCalledWith("c1", { lastError: SCROBBLER_AUTH_FAILED }, "stored");
+    });
+  });
+
   it("enqueues due polls instead of fetching when a queue is attached", async () => {
     const add = vi.fn().mockResolvedValue({});
     (loop as unknown as { queue: { add: typeof add } }).queue = { add };
@@ -253,13 +335,14 @@ describe("ScrobblerLoop", () => {
       { upsertListen } as never,
       { submit, clear } as never,
       { enqueueTrack } as never,
-      { acquireLock } as never,
+      { acquireLock, releaseLock } as never,
       {
         isDomainEnabled: async () => false,
         isSourceEnabled: async () => true,
       } as never,
 
       { drain: vi.fn().mockResolvedValue(0) } as never,
+      { buffer } as never,
     );
     listActive.mockResolvedValue([conn()]);
     await loop.tick();

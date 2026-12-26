@@ -1,6 +1,8 @@
 import {
   SCROBBLER_PROVIDER_FLAGS,
+  STREAMING_PROVIDER_FLAGS,
   ScrobblerConnectProviderSchema,
+  StreamingProviderSchema,
   type FeatureDomain,
   type FeatureSource,
 } from "@questorylabs/shared";
@@ -24,12 +26,16 @@ const SCROBBLER_PREFIX = "/v1/music/scrobbler";
 function scrobblerRoute(path: string): FeatureHttpRequirement | null {
   if (path !== SCROBBLER_PREFIX && !path.startsWith(`${SCROBBLER_PREFIX}/`)) return null;
   const [first, second] = path.slice(SCROBBLER_PREFIX.length + 1).split("/");
-  const raw = first === "callback" ? second : first;
+  const raw = first === "callback" || first === "streaming" ? second : first;
   let segment = raw;
   try {
     segment = raw === undefined ? raw : decodeURIComponent(raw);
   } catch {
     segment = raw;
+  }
+  const streaming = StreamingProviderSchema.safeParse(segment);
+  if (streaming.success) {
+    return { domain: "music", source: STREAMING_PROVIDER_FLAGS[streaming.data] };
   }
   const provider = ScrobblerConnectProviderSchema.safeParse(segment);
   if (provider.success) {

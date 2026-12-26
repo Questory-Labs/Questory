@@ -4,6 +4,7 @@ import { containsInsensitive } from "../../search/search-text";
 import {
   LISTEN_SOURCE_IMPORT_CLIENT_SUFFIX,
   LISTEN_SOURCE_LASTFM_CLIENTS,
+  LISTEN_SOURCE_SPOTIFY_CLIENT,
 } from "./analytics.constants";
 
 export function listenSourceWhere(
@@ -12,6 +13,9 @@ export function listenSourceWhere(
   const lastfm = [...LISTEN_SOURCE_LASTFM_CLIENTS];
   if (source === "lastfm") {
     return { submissionClient: { in: lastfm } };
+  }
+  if (source === "spotify") {
+    return { submissionClient: LISTEN_SOURCE_SPOTIFY_CLIENT };
   }
   if (source === "imports") {
     return {
@@ -23,7 +27,7 @@ export function listenSourceWhere(
       { submissionClient: null },
       {
         AND: [
-          { submissionClient: { notIn: lastfm } },
+          { submissionClient: { notIn: [...lastfm, LISTEN_SOURCE_SPOTIFY_CLIENT] } },
           {
             NOT: {
               submissionClient: { endsWith: LISTEN_SOURCE_IMPORT_CLIENT_SUFFIX },

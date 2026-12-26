@@ -46,6 +46,7 @@ export type MusicSettingsViewProps = {
   nativeLocked: boolean;
   scrobblerFlash: ScrobblerFlash | null;
   showScrobbler: boolean;
+  showStreaming: boolean;
   showListenbrainzIngest: boolean;
   showMusicImports: boolean;
   fileName: string | null;

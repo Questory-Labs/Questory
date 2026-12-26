@@ -6,14 +6,22 @@ import {
 import {
   SCROBBLER_CONNECT_PROVIDERS,
   SCROBBLER_PROVIDER_LABELS,
+  STREAMING_PROVIDERS,
+  STREAMING_PROVIDER_LABELS,
   modeForwards,
   type ScrobblerConnectProvider,
   type ScrobblerConnectionStatus,
   type ScrobblerMode,
+  type StreamingConnectionStatus,
+  type StreamingProvider,
 } from "@questorylabs/shared";
 import { CacheService } from "../../cache/cache.service";
 import { PrismaService } from "../../prisma/prisma.service";
 import {
+  CROSS_SOURCE_DEFAULT_DURATION_MS,
+  CROSS_SOURCE_MAX_DURATION_MS,
+  CROSS_SOURCE_QUERY_CHUNK,
+  CROSS_SOURCE_SLACK_MS,
   LASTFM_PROVIDER,
   MUSIC_SCROBBLER_PROVIDERS,
   SCROBBLER_AUTH_FAILED,
@@ -27,12 +35,22 @@ import {
 } from "./scrobbler.constants";
 import { decryptSecret, encryptSecret } from "./scrobbler-crypto";
 import type { SourceConn } from "./scrobbler.types";
-import type { CustomCredentials } from "./scrobbler-endpoints";
+import {
+  decodeSpotifyCredentials,
+  type CustomCredentials,
+  type SpotifyCredentials,
+} from "./scrobbler-endpoints";
 import { isLastFmConfigured } from "../lib/runtime-config";
 import { normalizeName } from "../lib/tokens";
 
 const LIST_CACHE_KEY = "scrobbler:connections";
 const CONNECT_PROVIDERS: string[] = [...SCROBBLER_CONNECT_PROVIDERS];
+const STREAMING: string[] = [...STREAMING_PROVIDERS];
+const SLOTS = [CONNECT_PROVIDERS, STREAMING];
+const SLOT_LABELS: Record<string, string> = {
+  ...SCROBBLER_PROVIDER_LABELS,
+  ...STREAMING_PROVIDER_LABELS,
+};
 const IMPORT_MODES = ["import", "both"];
 
 export type ForwardTarget = {
@@ -47,6 +65,25 @@ export type EchoCandidate = {
   trackName: string;
   recordingMbid?: string | null;
 };
+
+export type CrossSourceCandidate = EchoCandidate & { durationMs?: number | null };
+
+function samePlay(
+  incoming: CrossSourceCandidate,
+  stored: CrossSourceCandidate,
+  incomingStreams: boolean,
+): boolean {
+  if (!sameTrack(incoming, stored)) return false;
+  const delta = incoming.listenedAt.getTime() - stored.listenedAt.getTime();
+  const streamedAfter = incomingStreams ? delta : -delta;
+  const duration = Math.min(
+    incoming.durationMs || stored.durationMs || CROSS_SOURCE_DEFAULT_DURATION_MS,
+    CROSS_SOURCE_MAX_DURATION_MS,
+  );
+  return (
+    streamedAfter >= -CROSS_SOURCE_SLACK_MS && streamedAfter <= duration + CROSS_SOURCE_SLACK_MS
+  );
+}
 
 function sameTrack(a: EchoCandidate, b: EchoCandidate): boolean {
   if (a.recordingMbid && b.recordingMbid) return a.recordingMbid === b.recordingMbid;
@@ -132,7 +169,7 @@ export class ScrobblerConnections {
     mode?: ScrobblerMode;
     baseUrl?: string | null;
     authUrl?: string | null;
-    credentials?: CustomCredentials | null;
+    credentials?: CustomCredentials | SpotifyCredentials | null;
   }): Promise<SourceConn> {
     const accessToken = encryptSecret(input.accessToken);
     const refreshToken =
@@ -156,19 +193,19 @@ export class ScrobblerConnections {
     };
     const row = await this.prisma.$transaction(
       async (tx) => {
-        if (isConnectProvider(input.provider)) {
+        const slot = SLOTS.find((providers) => providers.includes(input.provider));
+        if (slot) {
           const other = await tx.sourceConnection.findFirst({
             where: {
               userId: input.userId,
-              provider: { in: CONNECT_PROVIDERS, not: input.provider },
+              provider: { in: slot, not: input.provider },
             },
             select: { provider: true },
           });
           if (other) {
-            const label = isConnectProvider(other.provider)
-              ? SCROBBLER_PROVIDER_LABELS[other.provider]
-              : other.provider;
-            throw new ConflictException(`Disconnect ${label} first`);
+            throw new ConflictException(
+              `Disconnect ${SLOT_LABELS[other.provider] ?? other.provider} first`,
+            );
           }
         }
         const previous = await tx.sourceConnection.findUnique({
@@ -216,6 +253,110 @@ export class ScrobblerConnections {
     });
     await this.invalidate(userId);
     return this.toConn(row);
+  }
+
+  async activeStreaming(userId: string): Promise<SourceConn | null> {
+    const row = await this.prisma.sourceConnection.findFirst({
+      where: { userId, provider: { in: STREAMING } },
+    });
+    return row ? this.toConn(row) : null;
+  }
+
+  async setStreamingForward(userId: string, forward: boolean): Promise<void> {
+    const conn = await this.activeStreaming(userId);
+    if (!conn) throw new NotFoundException("Streaming service not connected");
+    await this.prisma.sourceConnection.update({
+      where: { id: conn.id },
+      data: { mode: forward ? "both" : "import" },
+    });
+    await this.invalidate(userId);
+  }
+
+  async streamingStatus(userId: string): Promise<StreamingConnectionStatus | null> {
+    const conn = await this.activeStreaming(userId);
+    if (!conn) return null;
+    return {
+      provider: conn.provider as StreamingProvider,
+      forward: modeForwards(conn.mode),
+      username: decodeSpotifyCredentials(conn.credentials)?.displayName ?? conn.externalUserId,
+      lastSyncedAt: conn.lastSyncedAt?.toISOString() ?? null,
+      lastError: conn.lastError,
+    };
+  }
+
+  async updateTokens(
+    conn: SourceConn,
+    tokens: { accessToken: string; refreshToken: string | null; expiresAt: Date },
+  ): Promise<SourceConn> {
+    const data = {
+      accessToken: encryptSecret(tokens.accessToken),
+      refreshToken: tokens.refreshToken ? encryptSecret(tokens.refreshToken) : conn.refreshToken,
+      expiresAt: tokens.expiresAt,
+    };
+    await this.prisma.sourceConnection.updateMany({
+      where: { id: conn.id, accessToken: conn.accessToken },
+      data,
+    });
+    await this.cache.del(LIST_CACHE_KEY);
+    return { ...conn, ...data };
+  }
+
+  async crossSourceDuplicates(
+    userId: string,
+    provider: string,
+    listens: CrossSourceCandidate[],
+  ): Promise<Set<number>> {
+    const duplicates = new Set<number>();
+    const streams = STREAMING.includes(provider);
+    const clients = (streams ? CONNECT_PROVIDERS : STREAMING).map(scrobblerSubmissionClient);
+    const ordered = listens
+      .map((listen, index) => ({ listen, index }))
+      .sort((a, b) => a.listen.listenedAt.getTime() - b.listen.listenedAt.getTime());
+    const span = CROSS_SOURCE_MAX_DURATION_MS + CROSS_SOURCE_SLACK_MS;
+    const claimed = new Set<string>();
+    for (let i = 0; i < ordered.length; i += CROSS_SOURCE_QUERY_CHUNK) {
+      const chunk = ordered.slice(i, i + CROSS_SOURCE_QUERY_CHUNK);
+      const rows = await this.prisma.listen.findMany({
+        where: {
+          userId,
+          submissionClient: { in: clients },
+          OR: chunk.map(({ listen }) => ({
+            listenedAt: {
+              gte: new Date(listen.listenedAt.getTime() - span),
+              lte: new Date(listen.listenedAt.getTime() + span),
+            },
+          })),
+        },
+        orderBy: { listenedAt: "asc" },
+        select: {
+          id: true,
+          listenedAt: true,
+          track: {
+            select: {
+              title: true,
+              recordingMbid: true,
+              durationMs: true,
+              artist: { select: { name: true } },
+            },
+          },
+        },
+      });
+      const stored = rows.map((row) => ({
+        id: row.id,
+        listenedAt: row.listenedAt,
+        artistName: row.track.artist.name,
+        trackName: row.track.title,
+        recordingMbid: row.track.recordingMbid,
+        durationMs: row.track.durationMs,
+      }));
+      for (const { listen, index } of chunk) {
+        const match = stored.find((row) => !claimed.has(row.id) && samePlay(listen, row, streams));
+        if (!match) continue;
+        claimed.add(match.id);
+        duplicates.add(index);
+      }
+    }
+    return duplicates;
   }
 
   async forwardTarget(userId: string): Promise<ForwardTarget | null> {

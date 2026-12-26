@@ -35,7 +35,7 @@ describe("AnalyticsController music filters", () => {
 
   it("rejects an unknown source", () => {
     expect(() =>
-      controller.recent(user, undefined, undefined, undefined, undefined, "spotify"),
+      controller.recent(user, undefined, undefined, undefined, undefined, "tidal"),
     ).toThrow(BadRequestException);
   });
 

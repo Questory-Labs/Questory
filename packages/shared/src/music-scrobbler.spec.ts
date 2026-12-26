@@ -30,6 +30,10 @@ describe("MusicScrobblerStatusSchema", () => {
         listenbrainz: availability,
         listenbrainz_custom: availability,
       },
+      streaming: null,
+      streamingProviders: {
+        spotify: { ...availability, redirectUri: "https://api.example.com/cb/spotify" },
+      },
     });
     expect(parsed.success).toBe(true);
   });
@@ -61,6 +65,10 @@ describe("MusicScrobblerStatusSchema", () => {
         lastfm_custom: availability,
         listenbrainz: availability,
         listenbrainz_custom: availability,
+      },
+      streaming: null,
+      streamingProviders: {
+        spotify: { ...availability, redirectUri: "https://api.example.com/cb/spotify" },
       },
     });
     expect(parsed.success).toBe(true);

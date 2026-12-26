@@ -2,6 +2,7 @@ import type { SourceDomain } from "@questorylabs/shared";
 
 export const CONNECTION_PROVIDER_LABELS: Record<string, string> = {
   lastfm: "Last.fm",
+  spotify: "Spotify",
   music_ingest: "ListenBrainz ingest",
   trakt: "Trakt",
   anilist: "AniList",
@@ -22,7 +23,7 @@ export const CONNECTION_MODULES: Record<
     color: "var(--music)",
     tint: "rgba(240,168,184,0.06)",
     description:
-      "Set up live multi-scrobbler ingest and enrich with Spotify / Last.fm / Koito history under Music sources. Spotify OAuth linking is not available yet.",
+      "Connect Spotify and a scrobbler, set up live multi-scrobbler ingest, or import listening history under Music sources.",
   },
   watch: {
     name: "Watch",

@@ -78,6 +78,7 @@ describe("SourcesService.overview edge cases", () => {
           "letterboxd",
           "mal",
           "shikimori",
+          "spotify",
           "trakt",
         ].sort(),
       );

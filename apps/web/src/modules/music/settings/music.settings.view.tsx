@@ -2,6 +2,7 @@
 
 import { ScrobblerConnectionCard } from "./components/ScrobblerConnectionCard";
 import { MultiScrobblerCard } from "./components/MultiScrobblerCard";
+import { StreamingConnectionCard } from "./components/StreamingConnectionCard";
 import { MusicSectionHeading } from "./components/MusicSourceCard";
 import { HistoryImportSection } from "./components/HistoryImportSection";
 import type { MusicSettingsViewProps } from "./music.settings.types";
@@ -9,14 +10,15 @@ import type { MusicSettingsViewProps } from "./music.settings.types";
 export const MusicSettingsView = (props: Record<string, unknown>) => {
   const view = props as MusicSettingsViewProps;
   const showScrobbler = view.showScrobbler !== false;
+  const showStreaming = view.showStreaming !== false;
   const showIngest = view.showListenbrainzIngest !== false;
   const showImports = view.showMusicImports !== false;
-  const showLive = showScrobbler || showIngest;
+  const showLive = showScrobbler || showStreaming || showIngest;
 
   return (
     <>
       <p className="mb-6 text-sm text-[var(--muted)]">
-        Connect one scrobbler (Last.fm, Libre.fm, ListenBrainz, or a compatible server) to import or forward listens, or point multi-scrobbler at the ListenBrainz ingest API. Importing from a scrobbler and ListenBrainz ingest cannot run at the same time; forward-only works alongside ingest.
+        Connect one scrobbler (Last.fm, Libre.fm, ListenBrainz, or a compatible server) to import or forward listens, and Spotify alongside it, or point multi-scrobbler at the ListenBrainz ingest API. Importing from a connected account and ListenBrainz ingest cannot run at the same time; forward-only works alongside ingest.
       </p>
 
       {view.scrobblerFlash?.ok ? (
@@ -33,10 +35,11 @@ export const MusicSettingsView = (props: Record<string, unknown>) => {
           <MusicSectionHeading
             eyebrow="Live"
             title="Live sources"
-            description="One native scrobbler connection, or ListenBrainz-compatible ingest from multi-scrobbler."
+            description="One streaming service and one native scrobbler, or ListenBrainz-compatible ingest from multi-scrobbler."
           />
 
           <div className="grid gap-4 md:grid-cols-2">
+            {showStreaming ? <StreamingConnectionCard /> : null}
             {showScrobbler ? <ScrobblerConnectionCard /> : null}
             {showIngest ? (
               <MultiScrobblerCard

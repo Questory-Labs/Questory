@@ -28,6 +28,9 @@ import { ScrobblerLoop } from "./scrobbler.loop";
 import { ScrobbleOutboxDrain } from "./scrobbler.outbox";
 import { ScrobblerStatusService } from "./scrobbler.status";
 import { ScrobbleTargets } from "./scrobbler.targets";
+import { SpotifyAuth } from "./spotify/spotify.auth";
+import { SpotifyClient } from "./spotify/spotify.client";
+import { SpotifySource } from "./spotify/spotify.source";
 import { SCROBBLE_SOURCES } from "./scrobbler.tokens";
 import type { ScrobbleSource } from "./scrobbler.types";
 
@@ -37,6 +40,7 @@ const SOURCE_CLASSES = [
   CustomLastFmSource,
   ListenBrainzRemoteSource,
   CustomListenBrainzSource,
+  SpotifySource,
 ];
 
 @Module({
@@ -54,10 +58,12 @@ const SOURCE_CLASSES = [
     LibreFmClient,
     ListenBrainzRemoteClient,
     ScrobblerEndpoints,
+    SpotifyClient,
     ...SOURCE_CLASSES,
     LastFmAuth,
     AudioscrobblerAuth,
     ListenBrainzRemoteAuth,
+    SpotifyAuth,
     ScrobblerStatusService,
     ScrobbleTargets,
     ScrobbleForwarder,

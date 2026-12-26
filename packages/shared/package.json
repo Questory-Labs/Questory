@@ -21,13 +21,18 @@
     "./enterprise-internal-token": {
       "types": "./dist/enterprise-internal-token.d.ts",
       "default": "./dist/enterprise-internal-token.js"
+    },
+    "./mail": {
+      "types": "./dist/mail/index.d.ts",
+      "default": "./dist/mail/index.js"
     }
   },
   "typesVersions": {
     "*": {
       "session": ["./dist/session.d.ts"],
       "oauth-state": ["./dist/oauth-state.d.ts"],
-      "enterprise-internal-token": ["./dist/enterprise-internal-token.d.ts"]
+      "enterprise-internal-token": ["./dist/enterprise-internal-token.d.ts"],
+      "mail": ["./dist/mail/index.d.ts"]
     }
   },
   "scripts": {

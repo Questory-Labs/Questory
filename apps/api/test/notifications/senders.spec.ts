@@ -63,5 +63,18 @@ describe("notification senders", () => {
     expect(mail.subject).toBe("Questory: Target price hit");
     expect(mail.html).toContain("&lt;b&gt;bold&lt;/b&gt; &amp; co");
     expect(mail.text).toContain("https://app.example.com/wishlist");
+    expect(mail.html).toContain('href="https://app.example.com/settings/profile"');
+  });
+
+  it("verification messages use the confirm-email template", () => {
+    process.env.PUBLIC_WEB_URL = "https://app.example.com";
+    const mail = emailMessage(
+      { address: "me@example.com" },
+      { type: "verify", title: "ignored", body: null, href: "/notifications/verify/tok" },
+    );
+    expect(mail.subject).toBe("Questory: Confirm your email for notifications");
+    expect(mail.html).toContain('href="https://app.example.com/notifications/verify/tok"');
+    expect(mail.text).toContain("Confirm email: https://app.example.com/notifications/verify/tok");
+    expect(mail.text).toContain("expires in 24 hours");
   });
 });

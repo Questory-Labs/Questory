@@ -136,7 +136,7 @@ export class NotificationDeliveryService implements OnModuleInit, OnModuleDestro
     await this.sendToChannel(channel, {
       type: "verify",
       title: "Confirm your email for notifications",
-      body: "Open this link and press Confirm to start receiving Questory notifications here. The link expires in 24 hours. If you did not add this address, ignore this email.",
+      body: null,
       href: `/notifications/verify/${token}`,
     });
   }

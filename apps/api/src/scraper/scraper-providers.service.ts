@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   BadRequestException,
   Injectable,
   Logger,
@@ -17,7 +18,10 @@ import {
   type ScraperTestResponse,
 } from "@questorylabs/shared";
 import { PrismaService } from "../prisma/prisma.service";
-import { ScraperEngineService } from "./scraper-engine.service";
+import {
+  ScrapeFailedError,
+  ScraperEngineService,
+} from "./scraper-engine.service";
 import {
   getScraperProviderRegistry,
   listScraperProviderRegistry,
@@ -390,13 +394,20 @@ export class ScraperProvidersService {
     const maxPages = input.maxPages ?? 1;
     const pages: ScraperTestResponse["pages"] = [];
 
-    await this.engine.run(config, macros, {
-      maxPages,
-      onPage: async (rows, page, url) => {
-        pages.push({ page, url, rows });
-        return "continue";
-      },
-    });
+    try {
+      await this.engine.run(config, macros, {
+        maxPages,
+        onPage: async (rows, page, url) => {
+          pages.push({ page, url, rows });
+          return "continue";
+        },
+      });
+    } catch (err) {
+      if (err instanceof ScrapeFailedError) {
+        throw new BadGatewayException(err.message);
+      }
+      throw err;
+    }
 
     return { pages };
   }

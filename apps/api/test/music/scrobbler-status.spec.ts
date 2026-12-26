@@ -6,6 +6,9 @@ import { ScrobblerStatusService } from "../../src/music/scrobbler/scrobbler.stat
 describe("ScrobblerStatusService", () => {
   const lastFmStatus = vi.fn();
   const connectionStatus = vi.fn();
+  const streamingStatus = vi.fn();
+  const setStreamingForward = vi.fn();
+  const activeStreaming = vi.fn();
   const active = vi.fn();
   const lastfmFinish = vi.fn();
   const isSourceEnabled = vi.fn();
@@ -18,6 +21,9 @@ describe("ScrobblerStatusService", () => {
     for (const fn of [
       lastFmStatus,
       connectionStatus,
+      streamingStatus,
+      setStreamingForward,
+      activeStreaming,
       active,
       lastfmFinish,
       isSourceEnabled,
@@ -33,12 +39,22 @@ describe("ScrobblerStatusService", () => {
       lastfm: { configured: true, connected: false },
     });
     connectionStatus.mockResolvedValue(null);
+    streamingStatus.mockResolvedValue(null);
     isSourceEnabled.mockResolvedValue(true);
     vi.stubEnv("LASTFM_API_KEY", "");
     vi.stubEnv("LIBREFM_API_KEY", "");
     vi.stubEnv("SCROBBLER_CALLBACK_BASE_URL", "");
     service = new ScrobblerStatusService(
-      { lastFmStatus, connectionStatus, active, setMode, disconnect } as never,
+      {
+        lastFmStatus,
+        connectionStatus,
+        streamingStatus,
+        setStreamingForward,
+        activeStreaming,
+        active,
+        setMode,
+        disconnect,
+      } as never,
       { finishPending: lastfmFinish } as never,
       { isSourceEnabled } as never,
       { pollNow } as never,
@@ -105,6 +121,35 @@ describe("ScrobblerStatusService", () => {
     expect(result.providers.lastfm_custom.enabled).toBe(false);
     expect(result.providers.listenbrainz_custom.enabled).toBe(false);
     expect(isSourceEnabled).toHaveBeenCalledWith("listenbrainzScrobbler");
+  });
+
+  describe("streaming", () => {
+    it("reports the connection beside the scrobbler with a loopback redirect", async () => {
+      const streaming = { provider: "spotify", forward: false };
+      const active = { provider: "lastfm", mode: "import" };
+      streamingStatus.mockResolvedValue(streaming);
+      connectionStatus.mockResolvedValue(active);
+      vi.stubEnv("SCROBBLER_CALLBACK_BASE_URL", "http://localhost:4000/cb");
+      const result = await service.status("u1");
+      expect(result.active).toBe(active);
+      expect(result.streaming).toBe(streaming);
+      expect(result.streamingProviders.spotify).toEqual({
+        configured: true,
+        enabled: true,
+        redirectUri: "http://127.0.0.1:4000/cb/spotify",
+      });
+    });
+
+    it("sets forwarding and disconnects only the streaming service", async () => {
+      await service.setStreamingForward("u1", true);
+      expect(setStreamingForward).toHaveBeenCalledWith("u1", true);
+      activeStreaming.mockResolvedValue({ provider: "spotify" });
+      disconnect.mockResolvedValue({ ok: true });
+      await service.disconnectStreaming("u1");
+      expect(disconnect).toHaveBeenCalledWith("u1", "spotify");
+      activeStreaming.mockResolvedValue(null);
+      await expect(service.disconnectStreaming("u1")).rejects.toBeInstanceOf(NotFoundException);
+    });
   });
 
   describe("assertAvailable", () => {

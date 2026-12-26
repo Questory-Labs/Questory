@@ -8,7 +8,9 @@ import {
 import type { Queue, Worker, Job } from "bullmq";
 import {
   SCROBBLER_PROVIDER_FLAGS,
+  STREAMING_PROVIDER_FLAGS,
   ScrobblerConnectProviderSchema,
+  StreamingProviderSchema,
   modeForwards,
   modeImports,
 } from "@questorylabs/shared";
@@ -21,11 +23,14 @@ import { PlayingNowService } from "../playing-now/playing-now.service";
 import {
   LASTFM_MAX_RPS,
   LASTFM_QUEUE_CONCURRENCY,
+  SCROBBLER_APPLY_LOCK_TTL_SECONDS,
   SCROBBLER_AUTH_FAILED,
+  SCROBBLER_POLL_LOCK_MAX_SECONDS,
   SCROBBLER_TICK_MS,
   isScrobblerWorkerProcess,
   shouldRunScrobblerConsumer,
   scaledPollIntervalMs,
+  scrobblerApplyLockKey,
   scrobblerJobId,
   scrobblerLockKey,
   type MusicScrobblerProviderId,
@@ -37,12 +42,15 @@ import {
   type ScrobblerJobData,
 } from "./scrobbler.queue";
 import { SCROBBLE_SOURCES } from "./scrobbler.tokens";
-import type {
-  ScrobbleObservation,
-  ScrobbleSource,
-  SourceConn,
+import {
+  ScrobblerSessionError,
+  type ScrobbleObservation,
+  type ScrobblePollResult,
+  type ScrobbleSource,
+  type SourceConn,
 } from "./scrobbler.types";
 import { FeatureFlagsService } from "../../features/feature-flags.service";
+import { ScrobbleForwarder } from "./scrobbler.forwarder";
 import { ScrobbleOutboxDrain } from "./scrobbler.outbox";
 
 class Semaphore {
@@ -97,6 +105,7 @@ export class ScrobblerLoop implements OnModuleInit, OnModuleDestroy {
     private readonly cache: CacheService,
     private readonly flags: FeatureFlagsService,
     private readonly outbox: ScrobbleOutboxDrain,
+    private readonly forwarder: ScrobbleForwarder,
   ) {
     this.sourcesById = new Map(
       sources.filter((source) => source.isConfigured()).map((s) => [s.id, s]),
@@ -219,6 +228,10 @@ export class ScrobblerLoop implements OnModuleInit, OnModuleDestroy {
   }
 
   private async providerEnabled(provider: string): Promise<boolean> {
+    const streaming = StreamingProviderSchema.safeParse(provider);
+    if (streaming.success) {
+      return this.flags.isSourceEnabled(STREAMING_PROVIDER_FLAGS[streaming.data]);
+    }
     const parsed = ScrobblerConnectProviderSchema.safeParse(provider);
     if (!parsed.success) return false;
     return this.flags.isSourceEnabled(SCROBBLER_PROVIDER_FLAGS[parsed.data]);
@@ -303,7 +316,10 @@ export class ScrobblerLoop implements OnModuleInit, OnModuleDestroy {
   }
 
   private async pollOne(conn: SourceConn, source: ScrobbleSource): Promise<void> {
-    const lockTtl = Math.max(15, Math.ceil(source.pollIntervalMs / 1000));
+    const lockTtl = Math.min(
+      SCROBBLER_POLL_LOCK_MAX_SECONDS,
+      Math.max(15, Math.ceil(source.pollIntervalMs / 1000)),
+    );
     const locked = await this.cache.acquireLock(
       scrobblerLockKey(conn.provider, conn.userId),
       lockTtl,
@@ -321,11 +337,7 @@ export class ScrobblerLoop implements OnModuleInit, OnModuleDestroy {
         );
         return;
       }
-      await this.apply(
-        conn.userId,
-        await this.withoutEchoes(conn, result.observations),
-        result.playingNowUnknown === true,
-      );
+      if (!(await this.ingest(session, result))) return;
       await this.connections.updatePoll(
         conn.id,
         {
@@ -337,10 +349,50 @@ export class ScrobblerLoop implements OnModuleInit, OnModuleDestroy {
       );
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      if (err instanceof ScrobblerSessionError) {
+        await this.connections.updatePoll(
+          conn.id,
+          { lastError: SCROBBLER_AUTH_FAILED },
+          err.accessToken,
+        );
+      }
       this.logger.warn(
         `Scrobbler ${conn.provider} ${conn.userId}: ${message}`,
       );
     }
+  }
+
+  private async ingest(conn: SourceConn, result: ScrobblePollResult): Promise<boolean> {
+    const unknown = result.playingNowUnknown === true;
+    if (!result.observations.some((obs) => obs.kind === "listen")) {
+      await this.apply(conn, result.observations, unknown);
+      return true;
+    }
+    const key = scrobblerApplyLockKey(conn.userId);
+    if (!(await this.cache.acquireLock(key, SCROBBLER_APPLY_LOCK_TTL_SECONDS))) return false;
+    try {
+      const fresh = await this.withoutEchoes(conn, result.observations);
+      await this.apply(conn, await this.withoutCrossSource(conn, fresh), unknown);
+      return true;
+    } finally {
+      await this.cache.releaseLock(key);
+    }
+  }
+
+  private async withoutCrossSource(
+    conn: SourceConn,
+    observations: ScrobbleObservation[],
+  ): Promise<ScrobbleObservation[]> {
+    const listens = observations.filter((obs) => obs.kind === "listen");
+    if (!listens.length) return observations;
+    const duplicates = await this.connections.crossSourceDuplicates(
+      conn.userId,
+      conn.provider,
+      listens.map((obs) => obs.meta),
+    );
+    if (!duplicates.size) return observations;
+    const dropped = new Set<ScrobbleObservation>(listens.filter((_, i) => duplicates.has(i)));
+    return observations.filter((obs) => !dropped.has(obs));
   }
 
   private async withoutEchoes(
@@ -363,10 +415,15 @@ export class ScrobblerLoop implements OnModuleInit, OnModuleDestroy {
   }
 
   private async apply(
-    userId: string,
+    conn: SourceConn,
     observations: ScrobbleObservation[],
     playingNowUnknown = false,
   ): Promise<void> {
+    const { userId } = conn;
+    const forward =
+      StreamingProviderSchema.safeParse(conn.provider).success && modeForwards(conn.mode)
+        ? this.forwarder.buffer(userId)
+        : null;
     let hadListen = false;
     let playing: ScrobbleObservation | undefined;
     for (const obs of observations) {
@@ -374,10 +431,15 @@ export class ScrobblerLoop implements OnModuleInit, OnModuleDestroy {
         const result = await this.catalog.upsertListen(userId, obs.meta);
         void this.enrichment.enqueueTrack(result.track.id);
         hadListen = true;
+        if (forward && result.created) {
+          await forward.push({ listenId: result.listen.id, meta: result.meta });
+        }
       } else {
         playing = obs;
       }
     }
+
+    await forward?.flush();
 
     const fpKey = userId;
     if (playing) {

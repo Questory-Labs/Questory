@@ -174,6 +174,7 @@ pnpm docker:prod
 | :--- | :--- |
 | `pnpm setup` | Install, build shared packages, generate Prisma provider, push schema |
 | `pnpm dev` | Start Web + API servers |
+| `pnpm dev:mail` | Preview email templates at `localhost:4050` with live reload |
 | `pnpm test` | Run Vitest across packages that define tests |
 | `pnpm check` | Local CI: tests + builds + e2e in parallel (`pnpm check:fast` skips e2e) |
 | `pnpm db:schema` | Generate `schema.prisma` for the active DB provider |

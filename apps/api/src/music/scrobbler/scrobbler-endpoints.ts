@@ -12,6 +12,23 @@ import type { SourceConn } from "./scrobbler.types";
 
 export type CustomCredentials = { apiKey: string; apiSecret: string };
 
+export type SpotifyCredentials = { clientId: string; displayName: string };
+
+export function decodeSpotifyCredentials(
+  raw: string | null | undefined,
+): SpotifyCredentials | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(decryptSecret(raw)) as Partial<SpotifyCredentials>;
+    if (typeof parsed.clientId !== "string" || typeof parsed.displayName !== "string") {
+      return null;
+    }
+    return { clientId: parsed.clientId, displayName: parsed.displayName };
+  } catch {
+    return null;
+  }
+}
+
 export function decodeCustomCredentials(raw: string | null | undefined): CustomCredentials | null {
   if (!raw) return null;
   try {

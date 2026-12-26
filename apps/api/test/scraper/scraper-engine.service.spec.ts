@@ -4,7 +4,10 @@ import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ScraperDefinition } from "@questorylabs/shared";
 import { LETTERBOXD_SCRAPER_DEFINITION } from "../../src/scraper/letterboxd-default-config";
-import { ScraperEngineService } from "../../src/scraper/scraper-engine.service";
+import {
+  ScrapeFailedError,
+  ScraperEngineService,
+} from "../../src/scraper/scraper-engine.service";
 
 const fixture = readFileSync(
   resolve(__dirname, "fixtures/letterboxd-diary.html"),
@@ -18,7 +21,12 @@ describe("ScraperEngineService", () => {
   const engine = new ScraperEngineService();
 
   beforeAll(async () => {
-    server = createServer((_req, res) => {
+    server = createServer((req, res) => {
+      if (req.url?.startsWith("/blocked/")) {
+        res.writeHead(403, { "Content-Type": "text/html; charset=utf-8" });
+        res.end("<html>blocked</html>");
+        return;
+      }
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(fixture);
     });
@@ -67,5 +75,29 @@ describe("ScraperEngineService", () => {
 
     expect(firstRun).toEqual([{ page: 1, rowCount: 3 }]);
     expect(secondRun).toEqual([{ page: 1, rowCount: 3 }]);
+  });
+
+  it("throws when a page request fails instead of returning no pages", async () => {
+    const pages: number[] = [];
+    const blocked: ScraperDefinition = {
+      ...definition,
+      limits: { ...definition.limits, maxRetries: 0 },
+      pagination: {
+        type: "urlTemplate",
+        urlTemplate: `${baseUrl}blocked/{{page}}/`,
+      },
+    };
+
+    const run = engine.run(blocked, {}, {
+      maxPages: 1,
+      onPage: async (rows) => {
+        pages.push(rows.length);
+        return "continue";
+      },
+    });
+
+    await expect(run).rejects.toBeInstanceOf(ScrapeFailedError);
+    await expect(run).rejects.toThrow(/blocked\/1\//);
+    expect(pages).toEqual([]);
   });
 });

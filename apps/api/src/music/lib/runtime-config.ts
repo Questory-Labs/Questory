@@ -78,6 +78,17 @@ export function isCustomLastFmConfigured(): boolean {
   return Boolean((process.env.SCROBBLER_CALLBACK_BASE_URL || "").trim());
 }
 
+export function isSpotifyConfigured(): boolean {
+  return Boolean((process.env.SCROBBLER_CALLBACK_BASE_URL || "").trim());
+}
+
+export function resolveSpotifyRedirectUri(): string {
+  return resolveScrobblerCallbackUri("spotify").replace(
+    /^http:\/\/localhost(?=[:/])/i,
+    "http://127.0.0.1",
+  );
+}
+
 export function scrobblerAllowsPrivateHosts(): boolean {
   return /^(1|true|yes)$/i.test(
     (process.env.SCROBBLER_ALLOW_PRIVATE_HOSTS || "").trim(),

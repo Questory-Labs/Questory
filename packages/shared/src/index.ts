@@ -1028,6 +1028,7 @@ export type MusicRecentPage = z.infer<typeof MusicRecentPageSchema>;
 
 export const MusicListenSourceSchema = z.enum([
   "lastfm",
+  "spotify",
   "listenbrainz",
   "imports",
 ]);

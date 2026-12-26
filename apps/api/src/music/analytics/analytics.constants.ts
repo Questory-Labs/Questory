@@ -13,6 +13,8 @@ export const TOP_MOODS_LIMIT = 10;
 
 export const LISTEN_SOURCE_LASTFM_CLIENTS = [LASTFM_SUBMISSION_CLIENT] as const;
 
+export const LISTEN_SOURCE_SPOTIFY_CLIENT = "questory_spotify";
+
 export const LISTEN_SOURCE_IMPORT_CLIENT_SUFFIX = "_import";
 
 export const MOVERS_CONCENTRATION_TOP_N = 10;

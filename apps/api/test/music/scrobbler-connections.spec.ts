@@ -102,9 +102,13 @@ describe("ScrobblerConnections", () => {
       );
     });
 
-    it("skips the conflict check for non-connect providers", async () => {
+    it("checks streaming services separately from scrobblers", async () => {
       await connections.upsert({ userId: "u1", provider: "spotify", accessToken: "sk" });
-      expect(tx.sourceConnection.findFirst).not.toHaveBeenCalled();
+      expect(tx.sourceConnection.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { userId: "u1", provider: { in: ["spotify"], not: "spotify" } },
+        }),
+      );
       expect(tx.sourceConnection.upsert).toHaveBeenCalled();
     });
 

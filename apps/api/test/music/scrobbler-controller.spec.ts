@@ -11,11 +11,14 @@ const status = {
   status: vi.fn(),
   assertAvailable: vi.fn(),
   setMode: vi.fn(),
+  setStreamingForward: vi.fn(),
+  disconnectStreaming: vi.fn(),
   disconnect: vi.fn(),
 };
 const lastfm = { authorizeUrl: vi.fn() };
 const audioscrobbler = { authorizeUrl: vi.fn(), complete: vi.fn() };
 const listenbrainz = { connect: vi.fn() };
+const spotify = { authorizeUrl: vi.fn(), complete: vi.fn() };
 
 function makeRes() {
   return { redirect: vi.fn().mockReturnValue("redirected") };
@@ -29,7 +32,7 @@ describe("ScrobblerController", () => {
   let controller: ScrobblerController;
 
   beforeEach(() => {
-    for (const group of [status, lastfm, audioscrobbler, listenbrainz]) {
+    for (const group of [status, lastfm, audioscrobbler, listenbrainz, spotify]) {
       for (const fn of Object.values(group)) fn.mockReset();
     }
     status.status.mockResolvedValue("status");
@@ -40,6 +43,7 @@ describe("ScrobblerController", () => {
       lastfm as never,
       audioscrobbler as never,
       listenbrainz as never,
+      spotify as never,
     );
   });
 
@@ -47,7 +51,16 @@ describe("ScrobblerController", () => {
     vi.unstubAllEnvs();
   });
 
-  it.each(["getStatus", "setMode", "disconnect", "authorize", "connect"] as const)(
+  it.each([
+    "getStatus",
+    "setMode",
+    "disconnect",
+    "authorize",
+    "connect",
+    "setStreaming",
+    "disconnectStreaming",
+    "authorizeSpotify",
+  ] as const)(
     "%s requires a session",
     (method) => {
       expect(
@@ -134,6 +147,55 @@ describe("ScrobblerController", () => {
         ConflictException,
       );
       expect(lastfm.authorizeUrl).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("streaming", () => {
+    const STATE = "a".repeat(32);
+
+    it("validates the Client ID before authorizing", async () => {
+      await expect(
+        controller.authorizeSpotify(USER, { clientId: "nope" }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      spotify.authorizeUrl.mockResolvedValue("https://accounts.spotify.com/authorize");
+      const clientId = "0123456789abcdef".repeat(2);
+      await expect(controller.authorizeSpotify(USER, { clientId })).resolves.toEqual({
+        url: "https://accounts.spotify.com/authorize",
+      });
+      expect(spotify.authorizeUrl).toHaveBeenCalledWith("u1", clientId);
+    });
+
+    it("rejects a non-boolean forward setting", async () => {
+      await expect(controller.setStreaming(USER, { forward: "yes" })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      await controller.setStreaming(USER, { forward: true });
+      expect(status.setStreamingForward).toHaveBeenCalledWith("u1", true);
+    });
+
+    it.each([
+      [STATE, undefined, "access_denied", "denied"],
+      ["short", "code", undefined, "invalid_state"],
+      [STATE, undefined, undefined, "missing_token"],
+      [STATE, ["a", "b"], undefined, "missing_token"],
+    ])("callback state=%s code=%s error=%s fails with %s", async (state, code, error, reason) => {
+      const res = makeRes();
+      await controller.spotifyCallback(state, code as never, error, res as never);
+      expect(location(res)).toBe(
+        `${WEB}/sources?tab=music&scrobbler=error&provider=spotify&reason=${reason}`,
+      );
+      expect(spotify.complete).not.toHaveBeenCalled();
+    });
+
+    it("callback completes the connection and reports failures", async () => {
+      const ok = makeRes();
+      await controller.spotifyCallback(STATE, "code", undefined, ok as never);
+      expect(spotify.complete).toHaveBeenCalledWith(STATE, "code");
+      expect(location(ok)).toBe(`${WEB}/sources?tab=music&scrobbler=connected&provider=spotify`);
+      spotify.complete.mockRejectedValue(new Error("boom"));
+      const failed = makeRes();
+      await controller.spotifyCallback(STATE, "code", undefined, failed as never);
+      expect(location(failed)).toContain("reason=callback_failed");
     });
   });
 

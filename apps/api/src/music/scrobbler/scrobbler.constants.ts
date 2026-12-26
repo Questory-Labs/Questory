@@ -85,6 +85,23 @@ export const LASTFM_CATCHUP_MAX_TRACKS = 200;
 export const LASTFM_CATCHUP_LOOKBACK_MS = SCROBBLER_CATCHUP_LOOKBACK_MS;
 export const LASTFM_RECENT_LIMIT = 50;
 
+export const SPOTIFY_POLL_INTERVAL_MS = 5 * 60_000;
+export const SPOTIFY_MAX_RPS = 5;
+export const SPOTIFY_RECENT_LIMIT = 50;
+export const SPOTIFY_REFRESH_MARGIN_MS = 60_000;
+export const SPOTIFY_SCOPE = "user-read-recently-played";
+
+export const SCROBBLER_POLL_LOCK_MAX_SECONDS = 60;
+export const SCROBBLER_APPLY_LOCK_TTL_SECONDS = 300;
+export const CROSS_SOURCE_SLACK_MS = 2 * 60_000;
+export const CROSS_SOURCE_DEFAULT_DURATION_MS = 4 * 60_000;
+export const CROSS_SOURCE_MAX_DURATION_MS = 30 * 60_000;
+export const CROSS_SOURCE_QUERY_CHUNK = 100;
+
+export function scrobblerApplyLockKey(userId: string): string {
+  return `scrobbler:apply:${userId}`;
+}
+
 export function nativeCacheKey(userId: string): string {
   return `scrobbler:native:${userId}`;
 }

@@ -3,6 +3,7 @@ import {
   SCROBBLER_CONNECT_PROVIDERS,
   SCROBBLER_PROVIDER_FLAGS,
   SCROBBLER_PROVIDER_LABELS,
+  STREAMING_PROVIDER_FLAGS,
   type MusicScrobblerStatus,
   type ScrobblerConnectProvider,
   type ScrobblerMode,
@@ -14,6 +15,8 @@ import {
   isCustomLastFmConfigured,
   isLastFmConfigured,
   isLibreFmConfigured,
+  isSpotifyConfigured,
+  resolveSpotifyRedirectUri,
 } from "../lib/runtime-config";
 import { LastFmAuth } from "./lastfm/lastfm.auth";
 import { ScrobblerConnections } from "./scrobbler.connections";
@@ -55,14 +58,27 @@ export class ScrobblerStatusService {
     return this.connections.disconnect(userId, active.provider as MusicScrobblerProviderId);
   }
 
+  async setStreamingForward(userId: string, forward: boolean): Promise<MusicScrobblerStatus> {
+    await this.connections.setStreamingForward(userId, forward);
+    return this.status(userId);
+  }
+
+  async disconnectStreaming(userId: string) {
+    const active = await this.connections.activeStreaming(userId);
+    if (!active) throw new NotFoundException("Streaming service not connected");
+    return this.connections.disconnect(userId, active.provider as MusicScrobblerProviderId);
+  }
+
   async status(userId: string): Promise<MusicScrobblerStatus> {
     await this.lastfm.finishPending(userId);
-    const [legacy, active, providers] = await Promise.all([
+    const [legacy, active, providers, streaming, streamingProviders] = await Promise.all([
       this.connections.lastFmStatus(userId),
       this.connections.connectionStatus(userId),
       this.providers(),
+      this.connections.streamingStatus(userId),
+      this.streamingProviders(),
     ]);
-    return { ...legacy, active, providers };
+    return { ...legacy, active, providers, streaming, streamingProviders };
   }
 
   async assertAvailable(userId: string, provider: ScrobblerConnectProvider) {
@@ -73,6 +89,16 @@ export class ScrobblerStatusService {
         active.provider;
       throw new ConflictException(`Disconnect ${label} first`);
     }
+  }
+
+  private async streamingProviders(): Promise<MusicScrobblerStatus["streamingProviders"]> {
+    return {
+      spotify: {
+        configured: isSpotifyConfigured(),
+        enabled: await this.flags.isSourceEnabled(STREAMING_PROVIDER_FLAGS.spotify),
+        redirectUri: resolveSpotifyRedirectUri(),
+      },
+    };
   }
 
   private async providers(): Promise<MusicScrobblerStatus["providers"]> {

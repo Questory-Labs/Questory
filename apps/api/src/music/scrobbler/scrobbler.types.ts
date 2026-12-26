@@ -52,6 +52,16 @@ export type ForwardListen = {
   artistMbids?: string[];
 };
 
+export class ScrobblerSessionError extends Error {
+  constructor(
+    message: string,
+    readonly accessToken: string,
+  ) {
+    super(message);
+    this.name = "ScrobblerSessionError";
+  }
+}
+
 export class ScrobbleForwardError extends Error {
   constructor(
     message: string,

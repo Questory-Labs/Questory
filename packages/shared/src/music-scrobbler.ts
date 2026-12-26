@@ -25,6 +25,18 @@ export type ScrobblerConnectProvider = z.infer<
   typeof ScrobblerConnectProviderSchema
 >;
 
+export const STREAMING_PROVIDERS = ["spotify"] as const;
+export const StreamingProviderSchema = z.enum(STREAMING_PROVIDERS);
+export type StreamingProvider = z.infer<typeof StreamingProviderSchema>;
+
+export const STREAMING_PROVIDER_FLAGS: Record<StreamingProvider, FeatureSource> = {
+  spotify: "spotify",
+};
+
+export const STREAMING_PROVIDER_LABELS: Record<StreamingProvider, string> = {
+  spotify: "Spotify",
+};
+
 export const AUDIOSCROBBLER_PROVIDERS = ["lastfm", "librefm", "lastfm_custom"] as const;
 export const LISTENBRAINZ_PROVIDERS = ["listenbrainz", "listenbrainz_custom"] as const;
 
@@ -105,6 +117,22 @@ export type ScrobblerProviderAvailability = z.infer<
   typeof ScrobblerProviderAvailabilitySchema
 >;
 
+export const StreamingConnectionStatusSchema = z.object({
+  provider: StreamingProviderSchema,
+  forward: z.boolean(),
+  username: z.string().nullable(),
+  lastSyncedAt: z.string().nullable(),
+  lastError: z.string().nullable(),
+});
+export type StreamingConnectionStatus = z.infer<typeof StreamingConnectionStatusSchema>;
+
+export const StreamingProviderAvailabilitySchema = ScrobblerProviderAvailabilitySchema.extend({
+  redirectUri: z.string(),
+});
+export type StreamingProviderAvailability = z.infer<
+  typeof StreamingProviderAvailabilitySchema
+>;
+
 export const MusicScrobblerStatusSchema = z.object({
   nativeScrobbling: z.boolean(),
   lastfm: MusicScrobblerSourceStatusSchema,
@@ -113,6 +141,8 @@ export const MusicScrobblerStatusSchema = z.object({
     ScrobblerConnectProviderSchema,
     ScrobblerProviderAvailabilitySchema,
   ),
+  streaming: StreamingConnectionStatusSchema.nullable(),
+  streamingProviders: z.record(StreamingProviderSchema, StreamingProviderAvailabilitySchema),
 });
 export type MusicScrobblerStatus = z.infer<typeof MusicScrobblerStatusSchema>;
 
@@ -138,6 +168,18 @@ export const ListenBrainzConnectSchema = z.object({
   baseUrl: InstanceUrlSchema.optional(),
 });
 export type ListenBrainzConnect = z.infer<typeof ListenBrainzConnectSchema>;
+
+export const SpotifyAuthorizeSchema = z.object({
+  clientId: z
+    .string()
+    .trim()
+    .regex(/^[0-9a-fA-F]{32}$/, "Spotify Client ID must be 32 hexadecimal characters")
+    .optional(),
+});
+export type SpotifyAuthorize = z.infer<typeof SpotifyAuthorizeSchema>;
+
+export const StreamingPatchSchema = z.object({ forward: z.boolean() });
+export type StreamingPatch = z.infer<typeof StreamingPatchSchema>;
 
 export const ScrobblerModePatchSchema = z.object({
   mode: ScrobblerModeSchema,

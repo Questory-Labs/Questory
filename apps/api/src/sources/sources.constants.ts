@@ -9,6 +9,7 @@ export type SourceProviderDef = {
 export const SOURCE_DOMAIN_PROVIDERS: Record<SourceDomain, SourceProviderDef[]> = {
   music: [
     { provider: "lastfm", kind: "connection", showAccount: true },
+    { provider: "spotify", kind: "connection" },
     { provider: "music_ingest", kind: "api_key" },
   ],
   watch: [

@@ -248,6 +248,7 @@ export const MusicSettingsController = ({ children }: PropsWithChildren) => {
     nativeLocked,
     scrobblerFlash,
     showScrobbler: SCROBBLER_SOURCES.some((source) => sourceEnabled(sources, source)),
+    showStreaming: sourceEnabled(sources, "spotify"),
     showListenbrainzIngest: sourceEnabled(sources, "listenbrainzIngest"),
     showMusicImports: sourceEnabled(sources, "musicImports"),
     fileName,

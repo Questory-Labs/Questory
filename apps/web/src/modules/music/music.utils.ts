@@ -3,12 +3,14 @@ import type { MusicListenSource } from "@questorylabs/shared";
 export const LISTEN_SOURCE_OPTIONS: { value: MusicListenSource | "all"; label: string }[] = [
   { value: "all", label: "All sources" },
   { value: "lastfm", label: "Last.fm" },
+  { value: "spotify", label: "Spotify" },
   { value: "listenbrainz", label: "ListenBrainz" },
   { value: "imports", label: "Imports" },
 ];
 
 const SOURCE_LABELS: Record<string, string> = {
   lastfm: "Last.fm",
+  spotify: "Spotify",
   listenbrainz: "ListenBrainz",
 };
 
