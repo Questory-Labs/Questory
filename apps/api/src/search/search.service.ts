@@ -6,6 +6,7 @@ import {
 } from "@questorylabs/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { UsersService } from "../watch/users/users.service";
+import { PrivacyService } from "../privacy/privacy.service";
 import { searchGames } from "./search-games";
 import { searchCollections, searchFriends } from "./search-friends";
 import { searchMusic } from "./search-music";
@@ -21,6 +22,7 @@ export class SearchService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly users: UsersService,
+    private readonly privacy: PrivacyService,
   ) {}
 
   async search(userId: string, q: string, limit = 20): Promise<SearchResult> {
@@ -44,7 +46,7 @@ export class SearchService {
           ? searchGames(this.prisma, userId, parsed, cap)
           : Promise.resolve({ games: [], developers: [], publishers: [] }),
         runFriends
-          ? searchFriends(this.prisma, userId, parsed, cap)
+          ? searchFriends(this.prisma, this.privacy, userId, parsed, cap)
           : Promise.resolve([]),
         runCollections
           ? searchCollections(this.prisma, userId, parsed, cap)

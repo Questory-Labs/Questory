@@ -6,6 +6,7 @@ import {
   Optional,
   forwardRef,
 } from "@nestjs/common";
+import type { UserUpdate } from "@questorylabs/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { AccountsService } from "../accounts/accounts.service";
 import { SyncService } from "../sync/sync.service";
@@ -55,9 +56,10 @@ export class UsersService {
 
   async updateProfile(
     userId: string,
-    body: { countryCode?: string | null },
+    body: UserUpdate,
   ) {
-    if (body.countryCode === undefined) {
+    const { personaName } = body;
+    if (body.countryCode === undefined && personaName === undefined) {
       throw new BadRequestException("Nothing to update");
     }
 
@@ -76,9 +78,14 @@ export class UsersService {
     const user = await this.prisma.user.update({
       where: { id: userId },
       data: {
-        countryCode,
-        // User-chosen region should not be overwritten on Steam login.
-        priceRegionLocked: countryCode != null,
+        ...(personaName !== undefined ? { personaName } : {}),
+        ...(body.countryCode !== undefined
+          ? {
+              countryCode,
+              // User-chosen region should not be overwritten on Steam login.
+              priceRegionLocked: countryCode != null,
+            }
+          : {}),
       },
     });
     if (previous?.countryCode !== user.countryCode) {

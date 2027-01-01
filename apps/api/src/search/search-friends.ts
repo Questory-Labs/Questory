@@ -1,10 +1,12 @@
 import type { ParsedSearchQuery } from "@questorylabs/shared";
 import { textForScope } from "@questorylabs/shared";
 import { PrismaService } from "../prisma/prisma.service";
+import { PrivacyService } from "../privacy/privacy.service";
 import { containsInsensitive } from "./search-text";
 
 export async function searchFriends(
   prisma: PrismaService,
+  privacy: PrivacyService,
   userId: string,
   parsed: ParsedSearchQuery,
   limit: number,
@@ -19,11 +21,13 @@ export async function searchFriends(
     orderBy: { personaName: "asc" },
   });
 
+  const discoverable = await privacy.discoverableUserIds(friends.map((f) => f.friendUserId));
+
   return friends.map((f) => ({
     steamId: f.friendSteamId,
     personaName: f.personaName,
     avatarUrl: f.avatarUrl,
-    friendUserId: f.friendUserId,
+    friendUserId: f.friendUserId && discoverable.has(f.friendUserId) ? f.friendUserId : null,
   }));
 }
 

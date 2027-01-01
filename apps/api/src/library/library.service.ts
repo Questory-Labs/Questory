@@ -8,6 +8,7 @@ import {
 } from "@questorylabs/shared";
 import { Prisma } from "../generated/prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { goalMail } from "../goals/goal-mail";
 import { NotificationsService } from "../notifications/notifications.service";
 import {
   containsIgnoreCase,
@@ -270,7 +271,15 @@ export class LibraryService {
         periodStart: { lte: now },
         periodEnd: { gte: now },
       },
-      select: { id: true, name: true, domain: true, progressValue: true, targetValue: true },
+      select: {
+        id: true,
+        name: true,
+        domain: true,
+        kind: true,
+        progressValue: true,
+        targetValue: true,
+        acceptedAt: true,
+      },
       take: 20,
     });
     for (const goal of goals) {
@@ -287,6 +296,7 @@ export class LibraryService {
           body: `You finished "${goal.name}".`,
           href: "/recommendations/goals",
           meta: { goalId: goal.id, domain: goal.domain },
+          mail: goalMail(userId, { ...goal, progressValue }, now),
         });
       }
     }

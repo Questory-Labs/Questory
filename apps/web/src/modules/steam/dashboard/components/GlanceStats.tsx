@@ -102,7 +102,7 @@ export const GlanceStats = ({
           <StatCard
             label="Friends"
             value={value?.activeFriends ?? "—"}
-            href="/friends"
+            href="/friends/steam"
           />
           {extra}
         </div>

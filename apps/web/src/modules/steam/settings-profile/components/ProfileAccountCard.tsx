@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, type CSSProperties } from "react";
-import type { User } from "@questorylabs/shared";
+import { DISPLAY_NAME_MAX, type User } from "@questorylabs/shared";
 import { Button, Dialog } from "@questorylabs/ui";
 import { PROFILE_INPUT_CLASS } from "../steam.settings-profile.constants";
 import type {
   PasswordForm,
   ProfileChangePassword,
+  ProfileDisplayName,
 } from "../steam.settings-profile.types";
 import { memberSinceLabel } from "../steam.settings-profile.utils";
 
@@ -96,12 +97,61 @@ const ChangePasswordDialog = ({
   );
 };
 
+const DisplayNameForm = ({
+  current,
+  displayName,
+}: {
+  current: string;
+  displayName: ProfileDisplayName;
+}) => {
+  const [name, setName] = useState(current);
+  const unchanged = !name.trim() || name.trim() === current;
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!unchanged) displayName.submit(name);
+      }}
+    >
+      <label className="label-mono flex flex-col gap-1.5 text-[10px]">
+        Name
+        <input
+          value={name}
+          maxLength={DISPLAY_NAME_MAX}
+          autoComplete="nickname"
+          onChange={(e) => setName(e.target.value)}
+          className={PROFILE_INPUT_CLASS}
+        />
+      </label>
+      <p className="text-sm text-[var(--muted)]">
+        Friends and anyone with your profile link see this name.
+      </p>
+      {displayName.error ? (
+        <p role="alert" className="text-sm text-[var(--danger)]">
+          {displayName.error}
+        </p>
+      ) : null}
+      <div className="mt-2 flex justify-end gap-2">
+        <Button type="button" variant="secondary" onClick={() => displayName.setOpen(false)}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={displayName.busy || unchanged}>
+          {displayName.busy ? "Saving…" : "Save name"}
+        </Button>
+      </div>
+    </form>
+  );
+};
+
 export const ProfileAccountCard = ({
   user,
   changePassword,
+  displayName,
 }: {
   user: User | null;
   changePassword: ProfileChangePassword;
+  displayName?: ProfileDisplayName;
 }) => {
   const name = user?.personaName || "";
   const since = memberSinceLabel(user?.createdAt);
@@ -142,6 +192,20 @@ export const ProfileAccountCard = ({
           </p>
         ) : null}
       </div>
+      {displayName && user && !user.isDemo ? (
+        <>
+          <Button variant="secondary" onClick={() => displayName.setOpen(true)}>
+            Change name
+          </Button>
+          <Dialog
+            open={displayName.open}
+            onClose={() => displayName.setOpen(false)}
+            title="Change name"
+          >
+            <DisplayNameForm current={name} displayName={displayName} />
+          </Dialog>
+        </>
+      ) : null}
       {user?.hasPassword ? (
         <Button variant="secondary" onClick={() => changePassword.setOpen(true)}>
           Change password

@@ -4,6 +4,7 @@ import { adminEnterpriseRoutes } from "./fixtures/admin-enterprise";
 import { enterpriseRoutes } from "./fixtures/enterprise";
 import { gamesRoutes } from "./fixtures/games";
 import { musicRoutes } from "./fixtures/music";
+import { peopleRoutes } from "./fixtures/people";
 import { readRoutes } from "./fixtures/read";
 import { shellRoutes } from "./fixtures/shell";
 import { socialRoutes } from "./fixtures/social";
@@ -13,6 +14,7 @@ export const DEMO_ROUTES: readonly DemoRoute[] = [
   ...shellRoutes,
   ...gamesRoutes,
   ...socialRoutes,
+  ...peopleRoutes,
   ...musicRoutes,
   ...watchRoutes,
   ...readRoutes,

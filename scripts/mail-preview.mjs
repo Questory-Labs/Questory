@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { mkdirSync, watch } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, watch } from "node:fs";
 import { createRequire } from "node:module";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseEnv } from "node:util";
 import { createMailPreview } from "./mail-preview.lib.mjs";
+import { createMailSender } from "./mail-preview.send.mjs";
 
 const HOST = "127.0.0.1";
 const port = Number(process.env.MAIL_PREVIEW_PORT || 4050);
@@ -12,6 +14,9 @@ const sharedDir = fileURLToPath(new URL("../packages/shared/", import.meta.url))
 const distDir = join(sharedDir, "dist");
 const mailDir = join(distDir, "mail");
 const require = createRequire(join(sharedDir, "package.json"));
+const apiRequire = createRequire(new URL("../apps/api/package.json", import.meta.url));
+const envFile = fileURLToPath(new URL("../.env", import.meta.url));
+const fileEnv = existsSync(envFile) ? parseEnv(readFileSync(envFile, "utf8")) : {};
 
 function loadMail() {
   for (const key of Object.keys(require.cache)) {
@@ -22,7 +27,11 @@ function loadMail() {
 
 mkdirSync(mailDir, { recursive: true });
 
-const preview = createMailPreview(loadMail);
+const sender = createMailSender(
+  { nodemailer: apiRequire("nodemailer"), sharp: apiRequire("sharp") },
+  { ...fileEnv, ...process.env },
+);
+const preview = createMailPreview(loadMail, sender);
 let compiler;
 let watcher;
 let timer;

@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import type { NotificationMail } from "@questorylabs/shared/mail";
 import { PrismaService } from "../prisma/prisma.service";
 import { NotificationDeliveryService } from "./delivery/notification-delivery.service";
 
@@ -8,6 +9,7 @@ export type NotificationCreateInput = {
   body?: string | null;
   href?: string | null;
   meta?: Record<string, unknown> | null;
+  mail?: NotificationMail;
 };
 
 @Injectable()
@@ -33,6 +35,7 @@ export class NotificationsService {
       title: row.title,
       body: row.body,
       href: row.href,
+      ...(input.mail ? { mail: input.mail } : {}),
     });
     return row;
   }

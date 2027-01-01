@@ -9,7 +9,10 @@ const lostConnection = () =>
 
 function setup() {
   const prisma = {
-    syncJob: { update: vi.fn().mockResolvedValue({}) },
+    syncJob: {
+      update: vi.fn().mockResolvedValue({}),
+      findFirst: vi.fn().mockResolvedValue({ finishedAt: new Date("2026-12-30T18:12:00Z") }),
+    },
     user: { update: vi.fn().mockResolvedValue({}) },
     notification: { findFirst: vi.fn().mockResolvedValue(null) },
   };
@@ -43,7 +46,11 @@ function setup() {
     });
   const statuses = () =>
     prisma.syncJob.update.mock.calls.map(([arg]) => arg.data.status);
-  return { prisma, collections, notifications, run, statuses };
+  const notifyDeal = (item: object) =>
+    (
+      service as unknown as { maybeNotifyDeal(userId: string, item: object): Promise<void> }
+    ).maybeNotifyDeal("u1", item);
+  return { prisma, collections, notifications, run, statuses, notifyDeal };
 }
 
 describe("SyncService database connection loss", () => {
@@ -77,6 +84,18 @@ describe("SyncService database connection loss", () => {
     expect(t.notifications.create.mock.calls[0][1].body).toBe(
       "library-sync stopped with: Lost connection to the database",
     );
+    expect(t.notifications.create.mock.calls[0][1].mail).toMatchObject({
+      id: "sync-failed",
+      data: {
+        job: "library",
+        reason: "Lost connection to the database",
+        lastSyncedAt: "2026-12-30T18:12:00.000Z",
+      },
+    });
+    expect(t.prisma.syncJob.findFirst.mock.calls[0][0]).toMatchObject({
+      where: { userId: "u1", type: "library-sync", status: "completed" },
+      orderBy: { finishedAt: "desc" },
+    });
   });
 
   it("keeps Prisma code frames out of the alert and does not retry", async () => {
@@ -102,5 +121,34 @@ describe("SyncService database connection loss", () => {
     await done;
     expect(t.collections.rebuildAutoCollections).toHaveBeenCalledTimes(1);
     expect(t.notifications.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("SyncService wishlist deals", () => {
+  it("sends the price, currency and picture with the alert", async () => {
+    const t = setup();
+    await t.notifyDeal({
+      appId: 1,
+      externalId: "1",
+      name: "Hades",
+      headerImage: "https://img.test/hades.jpg",
+      currency: "INR",
+      currentPrice: 499,
+      lowestPrice: 450,
+      targetPrice: 500,
+      shouldBuyScore: 10,
+    });
+    expect(t.notifications.create.mock.calls[0][1].mail).toEqual({
+      id: "deal",
+      data: {
+        reason: "target",
+        game: "Hades",
+        imageUrl: "https://img.test/hades.jpg",
+        currency: "INR",
+        price: 499,
+        targetPrice: 500,
+        lowestPrice: 450,
+      },
+    });
   });
 });

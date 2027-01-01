@@ -9,8 +9,11 @@ import type {
   PublicApiKey,
   PublicApiKeyCreate,
   PublicApiKeyCreated,
+  RecapSettings,
+  RecapSettingsUpdate,
   User,
 } from "@questorylabs/shared";
+import type { PrivacyState } from "@/modules/social/privacy/social.privacy.types";
 import type { NotificationChannelsState } from "../settings-notifications/steam.settings-notifications.types";
 
 export type PriceRegion = {
@@ -45,8 +48,6 @@ export type ApiKeyCreated = {
   listenbrainzUsername?: string | null;
 };
 
-export type RecapSettings = { monthly: boolean; global: boolean };
-
 export type PasswordForm = {
   currentPassword: string;
   newPassword: string;
@@ -76,7 +77,7 @@ export type ProfilePublicApiKeys = {
 
 export type ProfileRecap = {
   settings: UseResourceResult<RecapSettings>;
-  save: UseActionResult<RecapSettings, boolean>;
+  save: UseActionResult<RecapSettings, RecapSettingsUpdate>;
   error: string | null;
 };
 
@@ -87,6 +88,14 @@ export type ProfileChangePassword = {
   busy: boolean;
   error: string | null;
   done: boolean;
+};
+
+export type ProfileDisplayName = {
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  submit: (name: string) => void;
+  busy: boolean;
+  error: string | null;
 };
 
 export type ProfileDeleteAccount = {
@@ -125,6 +134,9 @@ export type ProfileSettingsViewProps = {
   publicApiKeys?: ProfilePublicApiKeys;
   recap: ProfileRecap;
   channels?: NotificationChannelsState;
+  privacy?: PrivacyState;
+  showGoals?: boolean;
+  displayName?: ProfileDisplayName;
   changePassword: ProfileChangePassword;
   deleteAccount: ProfileDeleteAccount;
 };

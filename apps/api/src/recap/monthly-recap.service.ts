@@ -1,5 +1,10 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
-import type { RewindAllStats, RewindStatsResponse } from "@questorylabs/shared";
+import type {
+  RecapSettings,
+  RecapSettingsUpdate,
+  RewindAllStats,
+  RewindStatsResponse,
+} from "@questorylabs/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { FeatureFlagsService } from "../features/feature-flags.service";
 import { RewindAiService } from "../rewind/rewind-ai.service";
@@ -11,10 +16,11 @@ import { GamesRewindService } from "../games/rewind/games-rewind.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { previousRewindPeriod } from "@questorylabs/shared";
 import { zonedPeriodBounds } from "../lib/rewind-stats";
+import { recapMail } from "./recap-mail";
+import { loadFestivals, RECAP_USER_PREFIX, saveFestivals } from "./recap-settings";
 import { busiestSincePeriod, combineDaily } from "./rewind-combined";
 
 export const RECAP_GLOBAL_KEY = "recap.monthly.enabled";
-export const RECAP_USER_PREFIX = "recap.monthly.user:";
 export const RECAP_NOTIFICATION_TYPE = "monthly-recap";
 const USER_PAGE = 200;
 const MAX_USERS_PER_RUN = 2000;
@@ -104,21 +110,26 @@ export class MonthlyRecapService {
     });
   }
 
-  async getUserSetting(userId: string): Promise<{ monthly: boolean; global: boolean }> {
-    const [row, global] = await Promise.all([
+  async getUserSetting(userId: string): Promise<RecapSettings> {
+    const [row, global, festivals] = await Promise.all([
       this.prisma.appConfig.findUnique({ where: { key: `${RECAP_USER_PREFIX}${userId}` } }),
       this.isGloballyEnabled(),
+      loadFestivals(this.prisma, userId),
     ]);
-    return { monthly: global || row?.value === "true", global };
+    return { monthly: global || row?.value === "true", global, ...festivals };
   }
 
-  async setUserSetting(userId: string, monthly: boolean): Promise<{ monthly: boolean; global: boolean }> {
-    const key = `${RECAP_USER_PREFIX}${userId}`;
-    await this.prisma.appConfig.upsert({
-      where: { key },
-      create: { key, value: String(monthly) },
-      update: { value: String(monthly) },
-    });
+  async setUserSetting(userId: string, input: RecapSettingsUpdate): Promise<RecapSettings> {
+    const { monthly, festivals } = input;
+    if (monthly !== undefined) {
+      const key = `${RECAP_USER_PREFIX}${userId}`;
+      await this.prisma.appConfig.upsert({
+        where: { key },
+        create: { key, value: String(monthly) },
+        update: { value: String(monthly) },
+      });
+    }
+    if (festivals !== undefined) await saveFestivals(this.prisma, userId, festivals);
     return this.getUserSetting(userId);
   }
 
@@ -151,6 +162,7 @@ export class MonthlyRecapService {
     for await (const userId of this.recipients()) {
       result.users += 1;
       const ready: RecapDomain[] = [];
+      const active: RewindAllStats["domains"] = {};
       for (const domain of domains) {
         try {
           const stats = await this.loadStats(domain, userId, period);
@@ -163,6 +175,7 @@ export class MonthlyRecapService {
             loadStats: async () => stats,
           });
           ready.push(domain);
+          Object.assign(active, { [domain]: stats });
           result.generated += 1;
           consecutiveFailures = 0;
         } catch (err) {
@@ -177,7 +190,7 @@ export class MonthlyRecapService {
           }
         }
       }
-      if (ready.length && (await this.notify(userId, period, ready))) {
+      if (ready.length && (await this.notify(userId, period, ready, active))) {
         result.notified += 1;
       }
     }
@@ -337,7 +350,12 @@ export class MonthlyRecapService {
     }
   }
 
-  private async notify(userId: string, period: string, domains: RecapDomain[]): Promise<boolean> {
+  private async notify(
+    userId: string,
+    period: string,
+    domains: RecapDomain[],
+    stats: RewindAllStats["domains"],
+  ): Promise<boolean> {
     const dedupeKey = `"period":"${period}"`;
     const existing = await this.prisma.notification.findFirst({
       where: { userId, type: RECAP_NOTIFICATION_TYPE, meta: { contains: dedupeKey } },
@@ -354,6 +372,7 @@ export class MonthlyRecapService {
       body: `See how your month of ${list} went.`,
       href: DOMAIN_HREF[domains[0]],
       meta: { period, domains },
+      mail: recapMail(userId, period, stats, await loadFestivals(this.prisma, userId)),
     });
     return true;
   }

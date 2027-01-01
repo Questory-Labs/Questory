@@ -1,6 +1,7 @@
 "use client";
 
 import { CountUp, EmptyState, Panel } from "@questorylabs/ui";
+import { BackLink } from "@/components/social/BackLink";
 import { FriendCompareView } from "../friend-compare/steam.friend-compare.view";
 import { FriendsListPanel } from "./components/FriendsListPanel";
 import type { FriendsViewProps } from "./steam.friends.types";
@@ -14,7 +15,8 @@ export const FriendsView = (props: Record<string, unknown>) => {
 
   return (
     <div className="mx-auto flex max-w-[1180px] flex-col gap-4">
-      <header className="q-in px-1 pt-2 pb-1">
+      <header className="q-in px-1 pb-1">
+        <BackLink href="/friends">Back to friends</BackLink>
         {online != null ? (
           <p className="label-mono flex items-center gap-2 !text-[11px]">
             <span
@@ -27,10 +29,10 @@ export const FriendsView = (props: Record<string, unknown>) => {
         <h1 className="mt-1.5 text-[clamp(34px,4vw,52px)] leading-none font-light tracking-[-0.035em]">
           {total > 0 ? (
             <>
-              <CountUp value={total} /> friends,{" "}
+              <CountUp value={total} /> Steam friends,{" "}
             </>
           ) : (
-            "Friends, "
+            "Steam friends, "
           )}
           <span className="font-serif text-[#a1a1a6]">one shared shelf</span>
         </h1>

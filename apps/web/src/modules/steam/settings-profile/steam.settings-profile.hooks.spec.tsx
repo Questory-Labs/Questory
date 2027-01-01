@@ -14,6 +14,7 @@ import { api, apiOnce } from "@/lib/api";
 import {
   useChangePassword,
   useDeleteAccount,
+  useDisplayName,
   useProfileApiKeys,
   useRecapSettings,
 } from "./steam.settings-profile.hooks";
@@ -33,6 +34,24 @@ const form = {
   newPassword: "new-password-1",
   confirmPassword: "new-password-1",
 };
+
+describe("useDisplayName", () => {
+  it("saves the trimmed name, and stays open with the reason when it fails", async () => {
+    const { result } = renderHook(() => useDisplayName(), { wrapper: makeWrapper() });
+    act(() => result.current.setOpen(true));
+    vi.mocked(api).mockRejectedValueOnce(httpError(400, { message: "Enter a name" }));
+    act(() => result.current.submit("x"));
+    await waitFor(() => expect(result.current.error).toBe("Enter a name"));
+    expect(result.current.open).toBe(true);
+    vi.mocked(api).mockResolvedValueOnce({ user: null });
+    act(() => result.current.submit("  Ada  "));
+    await waitFor(() => expect(result.current.open).toBe(false));
+    expect(api).toHaveBeenLastCalledWith("/users/me", {
+      method: "PATCH",
+      body: JSON.stringify({ personaName: "Ada" }),
+    });
+  });
+});
 
 describe("useChangePassword", () => {
   it("validates locally without calling the API", () => {
@@ -113,7 +132,7 @@ describe("useRecapSettings", () => {
   it("saves the monthly flag with PUT", async () => {
     vi.mocked(api).mockImplementation(async () => ({ monthly: true, global: false }));
     const { result } = renderHook(() => useRecapSettings(), { wrapper: makeWrapper() });
-    act(() => result.current.save.submit(true));
+    act(() => result.current.save.submit({ monthly: true }));
     await waitFor(() => expect(result.current.save.succeeded).toBe(true));
     expect(api).toHaveBeenCalledWith("/recap/settings", {
       method: "PUT",

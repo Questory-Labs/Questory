@@ -5,6 +5,7 @@ import type { PrismaService } from "../../src/prisma/prisma.service";
 describe("NotificationsService.create", () => {
   it("persists first, then hands the row to delivery", async () => {
     const order: string[] = [];
+    const mail = { id: "friend-request", data: { friendId: "u2", friendName: "Noor" } } as const;
     const create = vi.fn().mockImplementation(async ({ data }) => {
       order.push("persist");
       return { id: "n1", ...data };
@@ -22,6 +23,7 @@ describe("NotificationsService.create", () => {
       body: "Buy now",
       href: "/wishlist",
       meta: { appId: 1 },
+      mail,
     });
     expect(order).toEqual(["persist", "dispatch"]);
     expect(create.mock.calls[0][0].data).toMatchObject({
@@ -34,6 +36,7 @@ describe("NotificationsService.create", () => {
       title: "Deal",
       body: "Buy now",
       href: "/wishlist",
+      mail,
     });
     expect(row.id).toBe("n1");
   });

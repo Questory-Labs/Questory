@@ -9,6 +9,7 @@ import type { Prisma } from "../generated/prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { parseTimeZone } from "../lib/timezone";
+import { goalMail } from "./goal-mail";
 import { goalPeriod } from "./goals.period";
 
 type GoalRow = {
@@ -134,6 +135,7 @@ export class GoalsService {
         body: `You finished "${row.name}".`,
         href: "/recommendations/goals",
         meta: { goalId: row.id, domain: row.domain },
+        mail: goalMail(userId, row, now),
       });
     }
     return toGoal(row);

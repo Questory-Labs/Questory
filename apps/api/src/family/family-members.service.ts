@@ -7,7 +7,9 @@ import { FAMILY_MEMBER_LIMIT } from "@questorylabs/shared";
 import { PrismaService } from "../prisma/prisma.service";
 import { SteamApiService } from "../steam/steam-api.service";
 import { AccountsService } from "../accounts/accounts.service";
+import { PrivacyService } from "../privacy/privacy.service";
 import { FamilyService } from "./family.service";
+import { hideUndiscoverableUsers } from "./member-visibility";
 
 const STEAM_ID64 = /^\d{17}$/;
 
@@ -18,6 +20,7 @@ export class FamilyMembersService {
     private readonly steam: SteamApiService,
     private readonly accounts: AccountsService,
     private readonly family: FamilyService,
+    private readonly privacy: PrivacyService,
   ) {}
 
   async addMember(userId: string, steamId: string) {
@@ -33,7 +36,7 @@ export class FamilyMembersService {
     }
 
     const [summary] = await this.steam.getPlayerSummaries([id]);
-    return this.upsertMember(
+    const member = await this.upsertMember(
       group.id,
       id,
       {
@@ -42,6 +45,8 @@ export class FamilyMembersService {
       },
       { syncLibrary: true },
     );
+    const [visible] = await hideUndiscoverableUsers(this.privacy, userId, [member]);
+    return visible;
   }
 
   /** Import selected Steam friends into the family group (must already be friendships). */
@@ -101,7 +106,7 @@ export class FamilyMembersService {
     return {
       added: added.length,
       skipped: skipped.length,
-      members: added,
+      members: await hideUndiscoverableUsers(this.privacy, userId, added),
     };
   }
 

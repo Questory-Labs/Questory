@@ -1,12 +1,14 @@
 import {
   DEMO_USER_ID,
   FEATURE_SOURCES,
+  festivalsForCountry,
   type AppNotification,
   type AppStatus,
   type ConnectionsOverview,
   type MeResponse,
   type NavCounts,
   type QmonitorDeviceList,
+  type RecapSettings,
   type SourcesOverview,
   type StoreAccountStatus,
   type SyncJob,
@@ -298,7 +300,14 @@ export const shellRoutes: DemoRoute[] = [
   {
     method: "GET",
     pattern: "/recap/settings",
-    respond: () => ({ monthly: true, global: true }),
+    respond: () =>
+      ({
+        monthly: true,
+        global: true,
+        festivals: festivalsForCountry("US"),
+        festivalsFromCountry: true,
+        country: "US",
+      }) satisfies RecapSettings,
   },
   { method: "GET", pattern: "/shell/nav-counts", respond: () => navCounts() },
   {

@@ -1,5 +1,7 @@
-import { button, fallbackLink, footnote, paragraph } from "../components";
+import { letterArt } from "../art";
+import { button, fallbackLink, footer, paragraph, title } from "../components";
 import type { MailTemplate } from "../types";
+import { SAMPLE_SITE } from "./samples";
 
 export type VerifyEmailMailProps = { url: string };
 
@@ -7,22 +9,21 @@ export const verifyEmailMail: MailTemplate<VerifyEmailMailProps> = {
   name: "Confirm email",
   samples: {
     Default: {
-      url: "https://questory.example/notifications/verify/sample-token-not-valid-0000000000000000000",
+      url: `${SAMPLE_SITE}/notifications/verify/sample-token-not-valid-0000000000000000000`,
     },
   },
   render({ url }) {
     return {
-      subject: "Questory: Confirm your email for notifications",
-      preheader: "Confirm this address to start receiving notifications. The link expires in 24 hours.",
-      heading: "Confirm your email for notifications",
+      subject: "Confirm this email address",
+      preheader: "The link works for 24 hours.",
+      art: { svg: letterArt(url), alt: "" },
       body: [
-        paragraph(
-          "Open this link and press Confirm to start receiving Questory notifications here. The link expires in 24 hours.",
-        ),
-        button("Confirm email", url),
+        title("Confirm this email address"),
+        paragraph("Questory will send your notifications here once you confirm."),
+        ...button("Confirm email", url),
         fallbackLink(url),
       ],
-      footer: [footnote("If you did not add this address, ignore this email.")],
+      footer: footer("Didn't add this address to Questory? You can ignore this email."),
     };
   },
 };

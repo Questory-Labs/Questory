@@ -50,7 +50,7 @@ describe("MigrationsService", () => {
       repairBangumiKeys,
     } as unknown as SourceDataRepairService;
 
-    service = new MigrationsService(prisma, letterboxd, sourceRepair);
+    service = new MigrationsService(prisma, letterboxd, sourceRepair, {} as never);
   });
 
   it("lists registered migrations with not_run when no db row", async () => {
@@ -60,6 +60,7 @@ describe("MigrationsService", () => {
       "bangumi_dedupe_keys_v1",
       "webhook_music_events_v1",
       "watch_hour_buckets_rebuild_v1",
+      "email_display_names_v1",
     ]);
     expect(result.migrations[0]).toMatchObject({
       key: "letterboxd_watch_dedupe_v1",

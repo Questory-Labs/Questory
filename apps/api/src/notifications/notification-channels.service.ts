@@ -20,6 +20,7 @@ import { encryptSecret } from "../lib/secret-crypto";
 import { assertPublicHttpsTarget, OutboundTargetError } from "../lib/outbound-url-guard";
 import { parseStringArray, stringifyStringArray } from "../lib/json-arrays";
 import {
+  CUSTOM_CHANNEL_SOURCE,
   NotificationDeliveryService,
   parseChannelConfig,
 } from "./delivery/notification-delivery.service";
@@ -81,6 +82,18 @@ function toChannel(row: ChannelRow): NotificationChannel {
   };
 }
 
+export const newVerifyToken = () => {
+  const { token, hash } = generateApiToken();
+  return {
+    token,
+    data: {
+      verifiedAt: null,
+      verifyTokenHash: hash,
+      verifyExpiresAt: new Date(Date.now() + NOTIFICATION_VERIFY_TTL_MS),
+    },
+  };
+};
+
 @Injectable()
 export class NotificationChannelsService {
   constructor(
@@ -91,7 +104,7 @@ export class NotificationChannelsService {
 
   async list(userId: string): Promise<NotificationChannelListResponse> {
     const rows = await this.prisma.notificationChannel.findMany({
-      where: { userId },
+      where: { userId, source: CUSTOM_CHANNEL_SOURCE },
       orderBy: { createdAt: "asc" },
       take: NOTIFICATION_CHANNEL_LIMIT,
     });
@@ -111,11 +124,13 @@ export class NotificationChannelsService {
         );
       }
     }
-    const count = await this.prisma.notificationChannel.count({ where: { userId } });
+    const count = await this.prisma.notificationChannel.count({
+      where: { userId, source: CUSTOM_CHANNEL_SOURCE },
+    });
     if (count >= NOTIFICATION_CHANNEL_LIMIT) {
       throw new BadRequestException(`At most ${NOTIFICATION_CHANNEL_LIMIT} channels per account`);
     }
-    const verify = input.kind === "email" ? this.newVerifyToken() : null;
+    const verify = input.kind === "email" ? newVerifyToken() : null;
     const row = await this.prisma.notificationChannel.create({
       data: {
         userId,
@@ -136,7 +151,7 @@ export class NotificationChannelsService {
     const row = await this.prisma.notificationChannel.findFirst({ where: { id, userId } });
     if (!row) throw new NotFoundException("Channel not found");
     if (row.verifiedAt) return { ok: true, error: null };
-    const verify = this.newVerifyToken();
+    const verify = newVerifyToken();
     const updated = await this.prisma.notificationChannel.update({
       where: { id: row.id },
       data: verify.data,
@@ -171,19 +186,7 @@ export class NotificationChannelsService {
     return { ok: true };
   }
 
-  private newVerifyToken() {
-    const { token, hash } = generateApiToken();
-    return {
-      token,
-      data: {
-        verifiedAt: null,
-        verifyTokenHash: hash,
-        verifyExpiresAt: new Date(Date.now() + NOTIFICATION_VERIFY_TTL_MS),
-      },
-    };
-  }
-
-  private async trySendVerification(row: Parameters<NotificationDeliveryService["sendToChannel"]>[0], token: string) {
+  async trySendVerification(row: Parameters<NotificationDeliveryService["sendToChannel"]>[0], token: string) {
     try {
       await this.delivery.sendVerificationEmail(row, token);
       return null;
@@ -211,7 +214,7 @@ export class NotificationChannelsService {
     input: NotificationChannelUpdate,
   ): Promise<NotificationChannel> {
     const existing = await this.prisma.notificationChannel.findFirst({
-      where: { id, userId },
+      where: { id, userId, source: CUSTOM_CHANNEL_SOURCE },
       select: { id: true },
     });
     if (!existing) throw new NotFoundException("Channel not found");
@@ -227,7 +230,9 @@ export class NotificationChannelsService {
   }
 
   async remove(userId: string, id: string): Promise<{ ok: true }> {
-    const result = await this.prisma.notificationChannel.deleteMany({ where: { id, userId } });
+    const result = await this.prisma.notificationChannel.deleteMany({
+      where: { id, userId, source: CUSTOM_CHANNEL_SOURCE },
+    });
     if (result.count === 0) throw new NotFoundException("Channel not found");
     return { ok: true };
   }

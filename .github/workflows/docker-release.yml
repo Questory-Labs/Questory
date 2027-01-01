@@ -27,9 +27,14 @@ on:
         required: false
         type: boolean
         default: false
+      push_git_tag:
+        description: Push release_tag as a git tag once the image is published (used by canary automation)
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
-  group: docker-release-${{ github.ref }}
+  group: docker-release-${{ inputs.release_tag || github.ref_name }}
   cancel-in-progress: false
 
 permissions:
@@ -202,6 +207,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push
+        id: publish
         env:
           IMAGE_TAG: ${{ needs.meta.outputs.version }}
           IMAGE_EXTRA_TAGS: ${{ needs.meta.outputs.image_extra_tags }}
@@ -210,6 +216,15 @@ jobs:
         run: |
           export NEXT_PUBLIC_API_URL="${NEXT_PUBLIC_API_URL:-http://localhost:4000}"
           node scripts/docker-publish.mjs "${{ needs.meta.outputs.service }}"
+
+      - name: Push git tag
+        if: ${{ always() && inputs.push_git_tag && steps.publish.outcome == 'success' }}
+        env:
+          RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git tag "$RELEASE_TAG"
+          git push origin "refs/tags/${RELEASE_TAG}"
 
       - name: Make Docker Hub image public
         env:

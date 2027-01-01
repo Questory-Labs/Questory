@@ -1,10 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  MonthlyRecapService,
-  monthLabel,
-  previousMonthPeriod,
-  RECAP_USER_PREFIX,
-} from "../../src/recap/monthly-recap.service";
+import { MonthlyRecapService, monthLabel, previousMonthPeriod } from "../../src/recap/monthly-recap.service";
+import { RECAP_USER_PREFIX } from "../../src/recap/recap-settings";
 import type { PrismaService } from "../../src/prisma/prisma.service";
 import type { FeatureFlagsService } from "../../src/features/feature-flags.service";
 import type { RewindAiService } from "../../src/rewind/rewind-ai.service";
@@ -35,6 +31,7 @@ function make(opts: Opts) {
       upsert: vi.fn().mockResolvedValue({}),
     },
     user: {
+      findUnique: vi.fn().mockResolvedValue({ countryCode: "IN" }),
       findMany: vi
         .fn()
         .mockImplementation(async (args: { cursor?: unknown }) =>
@@ -112,6 +109,15 @@ describe("monthly recap", () => {
       type: "monthly-recap",
       title: "Your September recap is ready",
       href: "/music/rewind",
+      mail: {
+        id: "monthly-recap",
+        data: {
+          period: "2026-09",
+          person: "u1",
+          country: "IN",
+          stats: [{ domain: "music", value: 10, unit: "plays", top: null }],
+        },
+      },
     });
   });
 

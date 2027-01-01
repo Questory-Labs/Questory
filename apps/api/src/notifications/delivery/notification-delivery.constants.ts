@@ -1,3 +1,5 @@
+import type { NotificationMail } from "@questorylabs/shared/mail";
+
 export const NOTIFICATION_DELIVERY_ENABLED_KEY = "notifications.delivery.enabled";
 export const NOTIFICATION_DELIVERY_QUEUE = "notification-delivery";
 export const NOTIFICATION_DELIVERY_TIMEOUT_MS = 10_000;
@@ -12,6 +14,7 @@ export type DeliveryMessage = {
   title: string;
   body: string | null;
   href: string | null;
+  mail?: NotificationMail;
 };
 
 export function smtpConfigured(): boolean {

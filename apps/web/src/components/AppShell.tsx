@@ -18,6 +18,7 @@ import { NavLinks } from "@/components/nav/NavLinks";
 import { buildNavFooter, buildNavGroups } from "@/components/nav/nav-config";
 import { api } from "@/lib/api";
 import { useEnterpriseEnabled } from "@/hooks/useEnterpriseEnabled";
+import { useFriendRequests } from "@/hooks/useFriendRequests";
 import { useMusicEnabled } from "@/hooks/useMusicEnabled";
 import { useNavCounts } from "@/hooks/useNavCounts";
 import { useReadEnabled } from "@/hooks/useReadEnabled";
@@ -77,6 +78,18 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
     if (!c) return {};
     return { games: c.library, music: c.musicListens, watch: c.watchTitles, read: c.readTitles };
   }, [navCountsQuery.value]);
+
+  const friendRequests = useFriendRequests({ enabled: isAuthenticated });
+  const friendRequestCount = friendRequests.value?.incoming?.length ?? 0;
+  const navBadges = useMemo(
+    () => ({
+      "/friends": {
+        count: friendRequestCount,
+        label: friendRequestCount === 1 ? "friend request" : "friend requests",
+      },
+    }),
+    [friendRequestCount],
+  );
 
   const logout = useAction({
     run: () => api("/auth/logout", { method: "POST" }),
@@ -146,7 +159,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
             className="min-h-0 flex-1 overflow-y-auto px-2"
             aria-label="Primary"
           >
-            <NavLinks pathname={pathname} groups={navGroups} footer={navFooter} counts={navCounts} />
+            <NavLinks pathname={pathname} groups={navGroups} footer={navFooter} counts={navCounts} badges={navBadges} />
           </nav>
 
           <div className="border-t border-[var(--line)] p-3">
@@ -220,6 +233,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                   groups={navGroups}
                   footer={navFooter}
                   counts={navCounts}
+                  badges={navBadges}
                   onNavigate={() => setMenuOpen(false)}
                 />
               </nav>

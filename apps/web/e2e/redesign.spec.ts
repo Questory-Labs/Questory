@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { API, apiPathname, E2E_APP_STATUS, mockAuthedApi } from "./helpers";
+import { createSocialMock } from "./social-mock";
 
 const DASHBOARD_STATS = {
   librarySize: 10,
@@ -113,6 +114,11 @@ const APP_ROUTES = [
   "/cost",
   "/friends",
   "/friends/76561198000000000",
+  "/friends/steam",
+  "/friends/catch-up",
+  "/friends/profile/noor",
+  "/friends/profile/noor/compare",
+  "/settings/profile/preview",
   "/family",
   "/multiplayer",
   "/sessions",
@@ -245,9 +251,11 @@ function json(route: { fulfill: (r: object) => Promise<void> }, body: unknown) {
 
 async function mockRedesignApi(page: Page, user: { isAdmin?: boolean } = {}) {
   await enableMediaFlags(page);
+  const social = createSocialMock();
   await mockAuthedApi(
     page,
     async (url, route) => {
+    if (await social.handle(url, route)) return true;
     const path = apiPathname(url);
     if (path === "/v1/status" || path === "/status") {
       await json(route, E2E_APP_STATUS);

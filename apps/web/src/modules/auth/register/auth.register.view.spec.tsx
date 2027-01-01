@@ -31,6 +31,14 @@ const renderView = (patch: Partial<RegisterViewProps>) =>
 describe("RegisterView", () => {
   afterEach(cleanup);
 
+  it("keeps the page to return to when switching to sign in", () => {
+    renderView({ loginHref: "/login?next=%2Fu%2F7KM4XQ2WRT" });
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href",
+      "/login?next=%2Fu%2F7KM4XQ2WRT",
+    );
+  });
+
   it("shows the Create account heading", () => {
     renderView({});
     expect(

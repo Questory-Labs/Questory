@@ -63,6 +63,14 @@ model User {
   goals                   Goal[]
   rewindShares            RewindShare[]
   notificationChannels    NotificationChannel[]
+  friendCode              FriendCode?
+  requestedFriendships    UserFriendship[]       @relation("FriendshipRequester")
+  addressedFriendships    UserFriendship[]       @relation("FriendshipAddressee")
+  privacy                 UserPrivacy?
+  sentRecommendations     FriendRecommendation[] @relation("RecommendationSender")
+  receivedRecommendations FriendRecommendation[] @relation("RecommendationRecipient")
+  catchUpState            CatchUpState?
+  catchUpHidden           CatchUpHidden[]
 }
 
 /** Instance-level key/value config (e.g. signupEnabled). */
@@ -222,6 +230,8 @@ model NotificationChannel {
   /** JSON array of subscribed notification types, or ["*"]. */
   types      String    @default("[\"*\"]")
   enabled    Boolean   @default(true)
+  /** custom | account (managed from the privacy settings) */
+  source     String    @default("custom")
   lastSentAt DateTime?
   lastError  String?
   verifiedAt      DateTime?
@@ -560,6 +570,92 @@ model Friendship {
 
   @@unique([userId, friendSteamId])
   @@index([userId])
+}
+
+model FriendCode {
+  userId    String   @id
+  code      String   @unique
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserFriendship {
+  id          String    @id @default(cuid())
+  requesterId String
+  addresseeId String
+  /** Both user ids sorted and joined, so a pair has one row. */
+  pairKey     String    @unique
+  /** pending | accepted | declined | withdrawn */
+  status      String    @default("pending")
+  /** code | steam */
+  source      String    @default("code")
+  createdAt   DateTime  @default(now())
+  respondedAt DateTime?
+
+  requester User @relation("FriendshipRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee User @relation("FriendshipAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@index([requesterId, status])
+  @@index([addresseeId, status])
+}
+
+model UserPrivacy {
+  userId             String   @id
+  /** private | friends | link */
+  games              String   @default("friends")
+  music              String   @default("friends")
+  watch              String   @default("friends")
+  read               String   @default("friends")
+  wishlist           String   @default("friends")
+  activity           String   @default("friends")
+  steamDiscoverable  Boolean  @default(true)
+  allowRequests      Boolean  @default(true)
+  profileLinkEnabled Boolean  @default(true)
+  updatedAt          DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model FriendRecommendation {
+  id         String    @id @default(cuid())
+  fromUserId String
+  toUserId   String
+  /** games | music | watch | read */
+  domain     String
+  /** Game, Artist, Title or ReadTitle id, depending on domain. */
+  refId      String
+  name       String
+  imageUrl   String?
+  note       String    @default("")
+  createdAt  DateTime  @default(now())
+  dismissedAt DateTime?
+
+  from User @relation("RecommendationSender", fields: [fromUserId], references: [id], onDelete: Cascade)
+  to   User @relation("RecommendationRecipient", fields: [toUserId], references: [id], onDelete: Cascade)
+
+  @@unique([fromUserId, toUserId, domain, refId])
+  @@index([toUserId, dismissedAt])
+}
+
+model CatchUpState {
+  userId   String   @id
+  /** Start of the "while you were away" window currently shown. */
+  since    DateTime
+  seenAt   DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CatchUpHidden {
+  userId    String
+  domain    String
+  refId     String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, domain, refId])
 }
 
 model FriendLibraryCache {

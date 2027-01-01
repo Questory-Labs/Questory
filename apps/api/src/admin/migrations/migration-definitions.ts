@@ -4,6 +4,7 @@ export const LETTERBOXD_WATCH_DEDUPE_MIGRATION_KEY =
 export const BANGUMI_DEDUPE_KEYS_MIGRATION_KEY = "bangumi_dedupe_keys_v1";
 export const WEBHOOK_MUSIC_EVENTS_MIGRATION_KEY = "webhook_music_events_v1";
 export const WATCH_HOUR_BUCKETS_MIGRATION_KEY = "watch_hour_buckets_rebuild_v1";
+export const EMAIL_DISPLAY_NAMES_MIGRATION_KEY = "email_display_names_v1";
 
 export type MigrationDefinition = {
   key: string;
@@ -35,6 +36,12 @@ export const MIGRATION_DEFINITIONS: MigrationDefinition[] = [
     name: "Watch hour buckets",
     description:
       "Rebuild every user's watch hour buckets from their watch events to remove counts inflated by repeat syncs.",
+  },
+  {
+    key: EMAIL_DISPLAY_NAMES_MIGRATION_KEY,
+    name: "Email display names",
+    description:
+      "Give password accounts a neutral name such as Player 4821 when their public name is the first part of their email. Accounts linked to Steam and names people chose are kept.",
   },
 ];
 

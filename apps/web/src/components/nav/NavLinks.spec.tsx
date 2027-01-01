@@ -24,6 +24,21 @@ describe("NavLinks", () => {
     );
   });
 
+  it("shows waiting items on their link and nothing when there are none", () => {
+    const badges = { "/friends": { count: 2, label: "friend requests" } };
+    const groups = buildNavGroups({});
+    const { rerender } = render(<NavLinks pathname="/library" groups={groups} badges={badges} />);
+    expect(screen.getByRole("link", { name: "Friends 2 friend requests" })).toBeInTheDocument();
+    rerender(
+      <NavLinks
+        pathname="/library"
+        groups={groups}
+        badges={{ "/friends": { count: 0, label: "friend requests" } }}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Friends" })).toBeInTheDocument();
+  });
+
   it("toggles a section open and closed", () => {
     render(<NavLinks pathname="/dashboard" groups={buildNavGroups({ watch: true })} />);
     const watch = screen.getByRole("button", { name: "Watch" });

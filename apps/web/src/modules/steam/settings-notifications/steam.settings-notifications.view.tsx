@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Button, Dialog, ResourceStatus, SkeletonListRows } from "@questorylabs/ui";
+import { Button, Dialog, ResourceStatus, SkeletonListRows, Switch } from "@questorylabs/ui";
 import {
   NOTIFICATION_TYPES,
   NOTIFICATION_TYPE_LABELS,
@@ -25,37 +25,6 @@ const typesSummary = (types: NotificationChannel["types"]) =>
   types.includes("*")
     ? "All notifications"
     : types.map((t) => NOTIFICATION_TYPE_LABELS[t as NotificationType]).join(", ");
-
-const Switch = ({
-  on,
-  disabled,
-  label,
-  onToggle,
-}: {
-  on: boolean;
-  disabled: boolean;
-  label: string;
-  onToggle: () => void;
-}) => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={on}
-    aria-label={label}
-    disabled={disabled}
-    onClick={onToggle}
-    className={`relative h-[26px] w-[46px] flex-none rounded-full border p-0 transition-[background-color,border-color] duration-500 disabled:cursor-not-allowed disabled:opacity-60 ${
-      on ? "border-[var(--ok)]/50 bg-[var(--ok)]/20" : "border-white/[0.12] bg-white/[0.06]"
-    }`}
-  >
-    <span
-      aria-hidden="true"
-      className={`absolute top-[3px] left-[3px] h-[18px] w-[18px] rounded-full transition-transform duration-500 ${
-        on ? "translate-x-[20px] bg-[var(--ink)]" : "bg-[var(--muted)]"
-      }`}
-    />
-  </button>
-);
 
 const ChannelRow = ({
   channel,
@@ -109,7 +78,8 @@ const ChannelRow = ({
         <Switch
           on={channel.enabled}
           disabled={state.update.busy}
-          label={`${channel.enabled ? "Disable" : "Enable"} ${name}`}
+          size="sm"
+          aria-label={`${channel.enabled ? "Disable" : "Enable"} ${name}`}
           onToggle={() =>
             state.update.submit({ id: channel.id, patch: { enabled: !channel.enabled } })
           }

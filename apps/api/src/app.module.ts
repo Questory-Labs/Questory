@@ -38,6 +38,8 @@ import { QmonitorModule } from "./qmonitor/qmonitor.module";
 import { TagsModule } from "./tags/tags.module";
 import { RecapModule } from "./recap/recap.module";
 import { GoalsModule } from "./goals/goals.module";
+import { PrivacyModule } from "./privacy/privacy.module";
+import { SocialModule } from "./social/social.module";
 
 const rootEnv = resolve(process.cwd(), "../../.env");
 const localEnv = resolve(process.cwd(), ".env");
@@ -84,6 +86,8 @@ const localEnv = resolve(process.cwd(), ".env");
     TagsModule,
     RecapModule,
     GoalsModule,
+    PrivacyModule,
+    SocialModule,
     QmonitorModule,
     ProfileDataModule,
   ],

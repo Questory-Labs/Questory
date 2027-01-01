@@ -46,6 +46,13 @@ type SyncJobType =
   | "friends-sync"
   | "metadata-refresh";
 
+const SYNC_MAIL_JOB = {
+  "library-sync": "library",
+  "wishlist-sync": "wishlist",
+  "friends-sync": "friends",
+  "metadata-refresh": "metadata",
+} as const satisfies Record<SyncJobType, string>;
+
 type SyncJobData = {
   userId: string;
   steamId: string;
@@ -281,12 +288,26 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
       select: { id: true },
     });
     if (existing) return;
+    const lastGood = await this.prisma.syncJob.findFirst({
+      where: { userId, type, status: "completed", finishedAt: { not: null } },
+      orderBy: { finishedAt: "desc" },
+      select: { finishedAt: true },
+    });
     await this.notifications.create(userId, {
       type: "sync-failed",
       title: "Steam sync failed",
       body: `${type} stopped with: ${summary}`,
       href: "/settings/connections",
       meta: { jobType: type },
+      mail: {
+        id: "sync-failed",
+        data: {
+          job: SYNC_MAIL_JOB[type],
+          reason: summary,
+          failedAt: new Date().toISOString(),
+          lastSyncedAt: lastGood?.finishedAt?.toISOString() ?? null,
+        },
+      },
     });
   }
 
@@ -892,6 +913,10 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
         store: "steam",
         externalId,
         name,
+        headerImage,
+        currency:
+          (price.current != null ? price.currency : details?.price_overview?.currency) ||
+          currencyFromCountry(countryCode),
         currentPrice,
         lowestPrice,
         targetPrice: previous?.targetPrice ?? null,
@@ -909,6 +934,8 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
       store?: string;
       externalId?: string;
       name: string;
+      headerImage: string | null;
+      currency: string;
       currentPrice: number | null;
       lowestPrice: number | null;
       targetPrice: number | null;
@@ -962,6 +989,18 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
         externalId: item.externalId ?? null,
         reason,
         currentPrice: item.currentPrice,
+      },
+      mail: {
+        id: "deal",
+        data: {
+          reason,
+          game: item.name,
+          imageUrl: item.headerImage,
+          currency: item.currency,
+          price: item.currentPrice,
+          targetPrice: item.targetPrice,
+          lowestPrice: item.lowestPrice,
+        },
       },
     });
   }

@@ -3,6 +3,7 @@ import { AdminController } from "./admin.controller";
 import { AdminService } from "./admin.service";
 import { AdminUserOpsService } from "./admin-user-ops.service";
 import { MigrationsService } from "./migrations/migrations.service";
+import { DisplayNameRepairService } from "./migrations/display-name-repair.service";
 import { SourceDataRepairService } from "./migrations/source-data-repair.service";
 import { CatalogModule as WatchCatalogModule } from "../watch/catalog/catalog.module";
 import { EnrichmentModule as MusicEnrichmentModule } from "../music/enrichment/enrichment.module";
@@ -58,6 +59,7 @@ import { AdminEnrichmentService } from "./admin-enrichment.service";
     AdminUserOpsService,
     MigrationsService,
     SourceDataRepairService,
+    DisplayNameRepairService,
     AdminEnrichmentService,
   ],
   exports: [AdminService],

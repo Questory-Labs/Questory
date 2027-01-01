@@ -4,6 +4,7 @@ import {
   friendPresenceFromSummary,
   isOnlinePersonaState,
 } from "../../src/friends/friend-presence";
+import { openPrivacy } from "../support/privacy";
 
 describe("friendPresenceFromSummary", () => {
   const at = new Date("2026-10-01T00:00:00Z");
@@ -71,7 +72,7 @@ describe("FriendsService.list search and presence", () => {
       friendLibraryCache: { groupBy: vi.fn().mockResolvedValue([]) },
       syncJob: { findFirst: vi.fn().mockResolvedValue(null) },
     } as any;
-    service = new FriendsService(prisma, {} as any);
+    service = new FriendsService(prisma, {} as any, openPrivacy());
   });
 
   it("filters by q and returns presence plus online count", async () => {
@@ -155,7 +156,7 @@ describe("FriendsService.compare common games", () => {
       game: { findMany: vi.fn().mockResolvedValue([]) },
     } as any;
     const accounts = { findUserBySteamId: vi.fn().mockResolvedValue(null) };
-    const service = new FriendsService(prisma, accounts as any);
+    const service = new FriendsService(prisma, accounts as any, openPrivacy());
 
     const res = await service.compare("u1", "f1");
 

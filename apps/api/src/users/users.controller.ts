@@ -11,7 +11,7 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import type { Request, Response } from "express";
-import { DeleteAccountSchema } from "@questorylabs/shared";
+import { DeleteAccountSchema, UserUpdateSchema } from "@questorylabs/shared";
 import { UsersService } from "./users.service";
 import { SteamAuthGuard } from "../auth/auth.guard";
 import { CurrentUser } from "../auth/current-user.decorator";
@@ -54,9 +54,13 @@ export class UsersController {
   @Patch("me")
   updateMe(
     @CurrentUser() session: { userId: string },
-    @Body() body: { countryCode?: string | null },
+    @Body() body: unknown,
   ) {
-    return this.users.updateProfile(session.userId, body);
+    const parsed = UserUpdateSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.issues[0]?.message ?? "Invalid profile update");
+    }
+    return this.users.updateProfile(session.userId, parsed.data);
   }
 
   @Delete("me")

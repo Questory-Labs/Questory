@@ -4,6 +4,9 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
+import { PrivacyService } from "../privacy/privacy.service";
+import { isPlaceholderName } from "../users/display-name";
+import { hideUndiscoverableUsers } from "./member-visibility";
 import { SteamApiService } from "../steam/steam-api.service";
 import { ItadService } from "../steam/itad.service";
 import { HltbService } from "../steam/hltb.service";
@@ -53,6 +56,7 @@ export class FamilyService {
     private readonly hltb: HltbService,
     private readonly concurrentPlayers: ConcurrentPlayersService,
     private readonly accounts: AccountsService,
+    private readonly privacy: PrivacyService,
   ) {}
 
   private async requireViewer(userId: string) {
@@ -157,11 +161,11 @@ export class FamilyService {
         });
       }
 
-      // Keep linked User row in sync when Steam returns a real name.
+      // Replace a placeholder name when Steam returns a real one.
       if (
         linkedUser &&
         summary?.personaname &&
-        linkedUser.personaName !== summary.personaname
+        isPlaceholderName(linkedUser)
       ) {
         await this.prisma.user.update({
           where: { id: linkedUser.id },
@@ -423,11 +427,16 @@ export class FamilyService {
           select: { friendSteamId: true },
         })
       : [];
-    const otherLinkedUserIds = wishlistVisibleUserIds(
+    const linkedUserIds = wishlistVisibleUserIds(
       linkedOthers,
       userId,
       friendRows.map((f) => f.friendSteamId),
     );
+    const linkedPrivacy = await this.privacy.getMany(linkedUserIds);
+    const otherLinkedUserIds = linkedUserIds.filter((id) => {
+      const record = linkedPrivacy.get(id)!;
+      return record.steamDiscoverable && record.audiences.wishlist !== "private";
+    });
     const otherWishlists = otherLinkedUserIds.length
       ? await this.prisma.wishlistItem.findMany({
           where: { userId: { in: otherLinkedUserIds }, appId: { not: null } },
@@ -863,6 +872,9 @@ export class FamilyService {
   async getGroup(userId: string) {
     const group = await this.getOrCreate(userId);
     if (!group) throw new NotFoundException();
-    return group;
+    return {
+      ...group,
+      members: await hideUndiscoverableUsers(this.privacy, userId, group.members),
+    };
   }
 }

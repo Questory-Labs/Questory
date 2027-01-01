@@ -34,12 +34,14 @@ export const NavLinks = ({
   groups,
   footer = [],
   counts = {},
+  badges = {},
 }: {
   pathname: string;
   onNavigate?: () => void;
   groups: NavGroup[];
   footer?: NavItem[];
   counts?: Partial<Record<NavSectionKey, number>>;
+  badges?: Record<string, { count: number; label: string }>;
 }) => {
   const baseId = useId();
   const activeRef = useRef<HTMLAnchorElement>(null);
@@ -70,6 +72,7 @@ export const NavLinks = ({
 
   const renderItem = (item: NavItem, hidden = false) => {
     const active = item.href === activeHref;
+    const badge = badges[item.href];
     return (
       <li key={item.href}>
         <Link
@@ -86,6 +89,12 @@ export const NavLinks = ({
         >
           <NavIcon name={item.icon} />
           <span className="flex-1 truncate">{item.label}</span>
+          {badge?.count ? (
+            <span className="font-mono text-xs text-[var(--ink)]">
+              {badge.count}
+              <span className="sr-only"> {badge.label}</span>
+            </span>
+          ) : null}
           {active ? (
             <span
               className={`dot ${SECTION_DOT[accentKey]} ${SECTION_GLOW[accentKey]}`}

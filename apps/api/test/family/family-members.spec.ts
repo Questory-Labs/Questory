@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { FAMILY_MEMBER_LIMIT } from "@questorylabs/shared";
 import { FamilyMembersService } from "../../src/family/family-members.service";
+import { FamilyService } from "../../src/family/family.service";
+import { privacyFor } from "../support/privacy";
 
 const OWNER_ID = "76561198000000001";
 const MEMBER_2 = "76561198000000002";
@@ -56,6 +58,7 @@ describe("FamilyMembersService", () => {
       { getPlayerSummaries } as any,
       { findUserBySteamId } as any,
       { getOrCreate, cacheMemberLibrary } as any,
+      privacyFor({ hidden: { steamDiscoverable: false } }),
     );
 
     findUserBySteamId.mockResolvedValue(null);
@@ -132,6 +135,41 @@ describe("FamilyMembersService", () => {
     expect(result).toMatchObject({ added: 1, skipped: 1 });
     expect(upsert).toHaveBeenCalledTimes(1);
     expect(upsert.mock.calls[0]?.[0].create.steamId).toBe(MEMBER_3);
+  });
+
+  it("does not say a hidden person is on Questory when they are added", async () => {
+    getOrCreate.mockResolvedValue({ id: "group-1", members: [owner] });
+    findUserBySteamId.mockResolvedValueOnce({ id: "hidden" }).mockResolvedValueOnce({ id: "open" });
+    expect((await service.addMember("user-1", MEMBER_2))?.userId).toBeNull();
+    expect((await service.addMember("user-1", MEMBER_3))?.userId).toBe("open");
+    expect(upsert.mock.calls[0]?.[0].create.userId).toBe("hidden");
+
+    friendshipFindMany.mockResolvedValue([
+      { friendSteamId: MEMBER_4, personaName: "Dee", avatarUrl: null, friendUserId: "hidden" },
+    ]);
+    const imported = await service.importFromFriends("user-1", [MEMBER_4]);
+    expect(imported.members[0]?.userId).toBeNull();
+  });
+
+  it("does not say a hidden person is on Questory in the group", async () => {
+    const family = Object.create(FamilyService.prototype) as FamilyService;
+    Object.assign(family, {
+      privacy: privacyFor({
+        hidden: { steamDiscoverable: false },
+        "user-1": { steamDiscoverable: false },
+      }),
+      getOrCreate: async () => ({
+        id: "group-1",
+        members: [
+          owner,
+          { ...member(MEMBER_2, 2), userId: "hidden" },
+          { ...member(MEMBER_3, 3), userId: "open" },
+          member(MEMBER_4, 4),
+        ],
+      }),
+    });
+    const group = await family.getGroup("user-1");
+    expect(group.members.map((m) => m.userId)).toEqual(["user-1", null, "open", null]);
   });
 
   it("rejects importing more new friends than remaining slots", async () => {

@@ -14,7 +14,7 @@ import {
 } from "@/lib/auth-api";
 import { useResource, useStore } from "@questorylabs/qhttp/react";
 import { cloneElements } from "@questorylabs/ui";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   FormEvent,
   PropsWithChildren,
@@ -22,9 +22,11 @@ import {
   useEffect,
   useState,
 } from "react";
+import { safeNextPath, withNextPath } from "../auth.utils";
 
 export const RegisterController = ({ children }: PropsWithChildren) => {
   const router = useRouter();
+  const nextPath = safeNextPath(useSearchParams().get("next"));
   const store = useStore();
   const [challenge, setChallenge] = useState<AuthChallenge | null>(null);
   const [challengeLoading, setChallengeLoading] = useState(true);
@@ -39,8 +41,8 @@ export const RegisterController = ({ children }: PropsWithChildren) => {
   });
 
   useEffect(() => {
-    if (isAuthenticated) router.replace("/dashboard");
-  }, [isAuthenticated, router]);
+    if (isAuthenticated) router.replace(nextPath);
+  }, [isAuthenticated, router, nextPath]);
 
   const refreshChallenge = useCallback(async () => {
     setChallengeLoading(true);
@@ -96,12 +98,12 @@ export const RegisterController = ({ children }: PropsWithChildren) => {
       });
       if (res.ok && res.user) {
         await store.touch(["me"]);
-        router.replace("/dashboard");
+        router.replace(nextPath);
         return;
       }
       // Honeypot fake success or odd response
       if (res.ok && !res.user) {
-        router.replace("/login");
+        router.replace(withNextPath("/login", nextPath));
         return;
       }
       setError("Unable to create account");
@@ -150,5 +152,6 @@ export const RegisterController = ({ children }: PropsWithChildren) => {
     refreshChallenge,
     onSubmit,
     closed,
+    loginHref: withNextPath("/login", nextPath),
   });
 };

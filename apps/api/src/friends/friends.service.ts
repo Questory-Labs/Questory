@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
+import { PrivacyService } from "../privacy/privacy.service";
 import { AccountsService } from "../accounts/accounts.service";
 import { parseStringArray } from "../lib/json-arrays";
 import { containsInsensitive } from "../search/search-text";
@@ -16,6 +17,7 @@ export class FriendsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly accounts: AccountsService,
+    private readonly privacy: PrivacyService,
   ) {}
 
   async list(
@@ -72,12 +74,16 @@ export class FriendsService {
         .filter((d): d is Date => Boolean(d))
         .sort((a, b) => b.getTime() - a.getTime())[0] || null;
 
+    const discoverable = await this.privacy.discoverableUserIds(
+      friends.map((f) => f.friendUserId),
+    );
+
     return {
       friends: friends.map((f) => ({
         steamId: f.friendSteamId,
         personaName: f.personaName,
         avatarUrl: f.avatarUrl,
-        friendUserId: f.friendUserId,
+        friendUserId: f.friendUserId && discoverable.has(f.friendUserId) ? f.friendUserId : null,
         libraryCached: cachedSet.has(f.friendSteamId),
         personaState: f.personaState ?? null,
         currentAppId: f.currentAppId ?? null,
@@ -163,7 +169,12 @@ export class FriendsService {
     });
     const friendUser = await this.accounts.findUserBySteamId(friendSteamId);
     let mutualWishlist = 0;
-    if (friendUser) {
+    const friendPrivacy = friendUser ? await this.privacy.get(friendUser.id) : null;
+    if (
+      friendUser &&
+      friendPrivacy?.steamDiscoverable &&
+      friendPrivacy.audiences.wishlist !== "private"
+    ) {
       const friendWishlist = await this.prisma.wishlistItem.findMany({
         where: { userId: friendUser.id },
       });
@@ -230,7 +241,7 @@ export class FriendsService {
         steamId: friendship.friendSteamId,
         personaName: friendship.personaName,
         avatarUrl: friendship.avatarUrl,
-        friendUserId: friendship.friendUserId,
+        friendUserId: friendPrivacy?.steamDiscoverable ? friendship.friendUserId : null,
       },
       commonGames: common.length,
       uniqueToYou: uniqueToYou.length,
