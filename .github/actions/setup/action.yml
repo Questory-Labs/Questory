@@ -60,7 +60,7 @@ runs:
 
     - name: Restore pnpm store (GitHub cache fallback)
       if: env.GHA_PNPM_CACHE != 'skip'
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ${{ env.PNPM_STORE_PATH }}
         key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -69,7 +69,7 @@ runs:
 
     - name: Restore Playwright browsers (GitHub cache fallback)
       if: inputs.cache-playwright == 'true' && env.GHA_PNPM_CACHE != 'skip'
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ${{ env.PLAYWRIGHT_CACHE_PATH }}
         key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/web/package.json') }}

@@ -3,7 +3,7 @@
 
 # brace-expansion is pinned via pnpm overrides (per major) to the patched releases for
 # GHSA-6j4f-fj2g-mc7p, GHSA-q2hr-2g5m-vwhr and GHSA-qhr7-859c-m2p7:
-#   1.1.21 / 2.1.7 / 5.0.12  (see root package.json "pnpm.overrides").
+#   1.1.21 / 2.1.7 / 5.1.6  (see root package.json "pnpm.overrides").
 # minimatch@3 (Nest CLI build tooling) requires the v1 callable CommonJS API, so we
 # cannot collapse every consumer onto brace-expansion@5 — hence one override per line.
 # No OSV ignore is required once the override resolves to those versions.
