@@ -45,7 +45,7 @@ export class FamilyController {
 
   @Post()
   create(@CurrentUser() user: { userId: string }) {
-    return this.family.getOrCreate(user.userId);
+    return this.family.getGroup(user.userId);
   }
 
   @Post("members")

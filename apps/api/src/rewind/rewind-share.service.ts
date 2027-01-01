@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import type {
+  PrivacyAudiences,
   PublicRewindShare,
   RewindBadge,
   RewindBadgeCreated,
@@ -13,7 +14,9 @@ import { CacheService } from "../cache/cache.service";
 import { resolveAllowedOrigins } from "../lib/runtime-config";
 import { parseRewindTimeZone } from "../lib/rewind-stats";
 import { PrismaService } from "../prisma/prisma.service";
+import { PrivacyService } from "../privacy/privacy.service";
 import { MonthlyRecapService } from "../recap/monthly-recap.service";
+import { combineDaily } from "../recap/rewind-combined";
 
 export const SHARE_KIND_REWIND = "rewind";
 export const SHARE_KIND_BADGE = "badge";
@@ -114,12 +117,33 @@ function parseSnapshot(raw: string): Snapshot | null {
   }
 }
 
+export const withoutPrivateSections = (
+  snapshot: Snapshot,
+  audiences: PrivacyAudiences,
+): Snapshot | null => {
+  const { stats } = snapshot;
+  if (stats.domain !== "all") return audiences[stats.domain] === "private" ? null : snapshot;
+  const entries = Object.entries(stats.domains) as [
+    Exclude<RewindStatsResponse["domain"], "all">,
+    unknown,
+  ][];
+  const shown = entries.filter(([domain]) => audiences[domain] !== "private");
+  if (shown.length === entries.length) return snapshot;
+  if (shown.length === 0) return null;
+  const domains = Object.fromEntries(shown) as typeof stats.domains;
+  return {
+    stats: { ...stats, domains, daily: combineDaily(domains), busiestSince: null },
+    ai: null,
+  };
+};
+
 @Injectable()
 export class RewindShareService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly recap: MonthlyRecapService,
     private readonly cache: CacheService,
+    private readonly privacy: PrivacyService,
   ) {}
 
   async createShare(userId: string, input: RewindShareCreate): Promise<RewindShareCreated> {
@@ -170,7 +194,9 @@ export class RewindShareService {
     opts: { countView?: boolean } = {},
   ): Promise<PublicRewindShare> {
     const row = await this.lookup(token, SHARE_KIND_REWIND);
-    const snapshot = parseSnapshot(row.snapshot);
+    const stored = parseSnapshot(row.snapshot);
+    const { audiences } = await this.privacy.get(row.userId);
+    const snapshot = stored && withoutPrivateSections(stored, audiences);
     if (!snapshot) throw new NotFoundException("Share not found");
     if (opts.countView) await this.countView(row.id);
     return {
@@ -215,6 +241,10 @@ export class RewindShareService {
   async resolveBadge(token: string): Promise<string> {
     const row = await this.lookup(token, SHARE_KIND_BADGE);
     const userId = row.userId;
+    const { audiences } = await this.privacy.get(userId);
+    if (audiences.activity === "private" || audiences.games === "private") {
+      throw new NotFoundException("Share not found");
+    }
     const [session, entry] = await Promise.all([
       this.prisma.playSession.findFirst({
         where: {

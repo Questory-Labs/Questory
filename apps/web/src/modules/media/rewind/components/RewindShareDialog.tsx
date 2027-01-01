@@ -12,6 +12,7 @@ import type {
 } from "@questorylabs/shared";
 import { Button, Dialog } from "@questorylabs/ui";
 import { api } from "@/lib/api";
+import { copyText } from "@/lib/clipboard";
 import { periodLabel } from "../media.rewind.format";
 import type { RewindScope } from "../media.rewind.types";
 
@@ -21,15 +22,6 @@ const BADGES_KEY = ["rewind-badges"];
 const pill =
   "inline-flex min-h-[42px] items-center gap-2 rounded-full border border-white/12 bg-white/[0.03] px-4 text-[13px] text-ink transition-colors duration-300 hover:border-white/22 hover:bg-white/8 disabled:cursor-not-allowed disabled:opacity-50";
 const row = "flex items-center justify-between gap-3 rounded-xl border border-white/10 px-3 py-2";
-
-const copyText = async (value: string): Promise<boolean> => {
-  try {
-    await navigator.clipboard.writeText(value);
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 const CopyField = ({ label, value }: { label: string; value: string }) => {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");

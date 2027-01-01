@@ -27,6 +27,9 @@ import { sendDiscord } from "./discord.sender";
 import { sendNtfy } from "./ntfy.sender";
 import { sendEmail } from "./email.sender";
 
+export const CUSTOM_CHANNEL_SOURCE = "custom";
+export const ACCOUNT_CHANNEL_SOURCE = "account";
+
 type DeliveryJob = { userId: string; message: DeliveryMessage; channelId?: string };
 
 type ChannelRow = {
@@ -50,6 +53,24 @@ export function parseChannelConfig(row: Pick<ChannelRow, "kind" | "config">): No
   if (!parsed.success) throw new Error("Invalid channel config");
   return parsed.data;
 }
+
+export const channelEmail = (row: Pick<ChannelRow, "kind" | "config">): string | null => {
+  if (row.kind !== "email") return null;
+  try {
+    const parsed = parseChannelConfig(row);
+    return parsed.kind === "email" ? parsed.config.address.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+};
+
+const withoutDuplicateAccountEmail = <T extends ChannelRow & { source: string }>(rows: T[]): T[] => {
+  const account = rows.find((row) => row.source === ACCOUNT_CHANNEL_SOURCE);
+  if (!account) return rows;
+  const address = channelEmail(account);
+  const covered = rows.some((row) => row !== account && channelEmail(row) === address);
+  return covered ? rows.filter((row) => row !== account) : rows;
+};
 
 @Injectable()
 export class NotificationDeliveryService implements OnModuleInit, OnModuleDestroy {
@@ -126,10 +147,25 @@ export class NotificationDeliveryService implements OnModuleInit, OnModuleDestro
         ...(job.channelId ? { id: job.channelId } : {}),
       },
     });
-    const targets = channels.filter(
-      (c) => Boolean(job.channelId) || channelMatches(c.types, job.message.type),
+    const current = await this.withoutStaleAccountEmail(job.userId, channels);
+    const targets = withoutDuplicateAccountEmail(
+      current.filter((c) => Boolean(job.channelId) || channelMatches(c.types, job.message.type)),
     );
     await Promise.allSettled(targets.map((c) => this.sendToChannel(c, job.message)));
+  }
+
+  private async withoutStaleAccountEmail<T extends ChannelRow & { source: string }>(
+    userId: string,
+    rows: T[],
+  ): Promise<T[]> {
+    const account = rows.find((row) => row.source === ACCOUNT_CHANNEL_SOURCE);
+    if (!account) return rows;
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true },
+    });
+    const isCurrent = user?.email != null && channelEmail(account) === user.email;
+    return isCurrent ? rows : rows.filter((row) => row !== account);
   }
 
   async sendVerificationEmail(channel: ChannelRow, token: string): Promise<void> {

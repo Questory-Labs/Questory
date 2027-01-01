@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FriendsService } from "../../src/friends/friends.service";
 import { FRIENDS_PAGE_SIZE } from "../../src/friends/friends.constants";
+import { openPrivacy } from "../support/privacy";
 
 describe("FriendsService.list pagination", () => {
   const count = vi.fn();
@@ -24,7 +25,7 @@ describe("FriendsService.list pagination", () => {
       friendLibraryCache: { groupBy },
       syncJob: { findFirst: syncJobFindFirst },
     } as any;
-    service = new FriendsService(prisma, {} as any);
+    service = new FriendsService(prisma, {} as any, openPrivacy());
   });
 
   it("returns total/page/pageSize and skips to the requested page", async () => {

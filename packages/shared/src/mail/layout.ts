@@ -1,9 +1,18 @@
 import { html } from "./html";
+import { LOGO_PNG_BASE64 } from "./logo";
 import { MAIL_THEME as t } from "./theme";
-import type { MailContent, RenderedMail } from "./types";
+import type { MailContent, MailImage, RenderedMail } from "./types";
+
+const LOGO_CID = "logo@questory";
+const ART_CID = "art@questory";
+const SUBJECT_MAX = 200;
 
 export function renderLayout(content: MailContent): RenderedMail {
-  const { subject, preheader, heading, body, footer } = content;
+  const { preheader, art, body, footer } = content;
+  const subject = content.subject.replace(/\s+/g, " ").slice(0, SUBJECT_MAX);
+  const images: MailImage[] = [{ cid: LOGO_CID, type: "png", base64: LOGO_PNG_BASE64 }];
+  if ("svg" in art) images.push({ cid: ART_CID, type: "svg", svg: art.svg });
+  const artSrc = "svg" in art ? `cid:${ART_CID}` : art.url;
   const document = html`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -12,30 +21,33 @@ export function renderLayout(content: MailContent): RenderedMail {
 <meta name="color-scheme" content="dark">
 <meta name="supported-color-schemes" content="dark">
 <title>${subject}</title>
-<style>:root{color-scheme:dark;supported-color-schemes:dark}@media (max-width:480px){.mail-panel{padding:28px 22px!important}}</style>
+<style>:root{color-scheme:dark;supported-color-schemes:dark}@media (max-width:480px){.mail-pad{padding-left:24px!important;padding-right:24px!important}.mail-big{font-size:46px!important}.mail-title{font-size:26px!important}.mail-button{width:100%!important}}</style>
 </head>
 <body style="margin:0;padding:0;background:${t.background};">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${preheader}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${t.background}" style="background:${t.background};font-family:${t.font};">
-<tr><td align="center" style="padding:32px 12px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;text-align:left;">
-<tr><td style="padding:0 4px 18px;font-size:18px;font-weight:600;color:${t.ink};">Questory</td></tr>
-<tr><td class="mail-panel" bgcolor="${t.panel}" style="padding:36px;background:${t.panel};border:1px solid ${t.line};border-radius:20px;">
-<h1 style="margin:0 0 14px;font-size:24px;line-height:1.25;font-weight:600;color:${t.ink};overflow-wrap:anywhere;">${heading}</h1>
+<tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;text-align:left;">
+<tr><td class="mail-pad" style="padding:20px 40px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding-right:12px;"><img src="cid:${LOGO_CID}" width="36" height="36" alt="" style="display:block;border:0;border-radius:8px;"></td><td style="font-size:17px;font-weight:600;color:${t.ink};">Questory</td></tr></table></td></tr>
+<tr><td><img src="${artSrc}" width="600" alt="${art.alt}" style="display:block;width:100%;height:auto;border:0;font-size:14px;color:${t.muted};"></td></tr>
+<tr><td class="mail-pad" style="padding:36px 40px;">
 ${body.map((block) => block.html)}
+${footer.html}
 </td></tr>
-<tr><td style="padding:20px 4px 0;">${footer.map((block) => block.html)}</td></tr>
 </table>
 </td></tr>
 </table>
 </body>
 </html>`;
-  const bodyText = [heading, ...body.map((block) => block.text)].filter(Boolean).join("\n\n");
-  const footerText = footer.map((block) => block.text).filter(Boolean).join("\n\n");
+  const bodyText = body
+    .map((block) => block.text)
+    .filter(Boolean)
+    .join("\n\n");
   return {
     subject,
     preheader,
     html: document.value,
-    text: footerText ? `${bodyText}\n\n--\n${footerText}` : bodyText,
+    text: `${bodyText}\n\n--\n${footer.text}`,
+    images,
   };
 }

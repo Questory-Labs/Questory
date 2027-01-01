@@ -24,6 +24,7 @@ import {
   normalizeEmail,
 } from "./abuse/disposable-emails";
 import { isSignupOpen } from "./signup-policy";
+import { defaultDisplayName, isPlaceholderName } from "../users/display-name";
 
 @Injectable()
 export class AuthService {
@@ -102,7 +103,7 @@ export class AuthService {
     const user = await this.prisma.user.update({
       where: { id: userId },
       data: {
-        ...(summary?.personaname ? { personaName: summary.personaname } : {}),
+        ...(summary?.personaname && isPlaceholderName(existing) ? { personaName: summary.personaname } : {}),
         ...(summary?.avatarfull ? { avatarUrl: summary.avatarfull } : {}),
         ...(summary?.profileurl ? { profileUrl: summary.profileurl } : {}),
         ...(summary?.loccountrycode && !existing.priceRegionLocked
@@ -171,8 +172,7 @@ export class AuthService {
     }
 
     const passwordHash = await hashPassword(password);
-    const local = email.split("@")[0] || "user";
-    const personaName = local.slice(0, 64);
+    const personaName = defaultDisplayName();
     const isAdmin = isAdminEmail(email);
 
     const user = await this.prisma.user.create({

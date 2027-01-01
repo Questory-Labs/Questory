@@ -5,9 +5,12 @@ import { useRouter } from "next/navigation";
 import { useAction, useResource, useStore } from "@questorylabs/qhttp/react";
 import {
   DELETE_ACCOUNT_CONFIRMATION,
+  type MeResponse,
   type PublicApiKey,
   type PublicApiKeyCreate,
   type PublicApiKeyCreated,
+  type RecapSettings,
+  type RecapSettingsUpdate,
 } from "@questorylabs/shared";
 import { api, apiOnce } from "@/lib/api";
 import { parseApiError } from "@/lib/auth-api";
@@ -20,9 +23,9 @@ import type {
   ProfileApiKeys,
   ProfileChangePassword,
   ProfileDeleteAccount,
+  ProfileDisplayName,
   ProfilePublicApiKeys,
   ProfileRecap,
-  RecapSettings,
 } from "./steam.settings-profile.types";
 import {
   changePasswordErrorMessage,
@@ -167,10 +170,10 @@ export function useRecapSettings(): ProfileRecap {
     load: () => api<RecapSettings>("/recap/settings"),
   });
   const save = useAction({
-    run: (monthly: boolean) =>
+    run: (input: RecapSettingsUpdate) =>
       api<RecapSettings>("/recap/settings", {
         method: "PUT",
-        body: JSON.stringify({ monthly }),
+        body: JSON.stringify(input),
       }),
     onSuccess: () => {
       setError(null);
@@ -224,6 +227,33 @@ export function useChangePassword(): ProfileChangePassword {
     done,
   };
 }
+
+export const useDisplayName = (): ProfileDisplayName => {
+  const store = useStore();
+  const [open, setOpenState] = useState(false);
+  const action = useAction({
+    run: (personaName: string) =>
+      api<MeResponse>("/users/me", {
+        method: "PATCH",
+        body: JSON.stringify({ personaName }),
+      }),
+    onSuccess: () => {
+      setOpenState(false);
+      void store.touch(["me"]);
+      void store.touch(["social"]);
+    },
+  });
+  return {
+    open,
+    setOpen: (next) => {
+      action.reset();
+      setOpenState(next);
+    },
+    submit: (name) => action.submit(name.trim()),
+    busy: action.busy,
+    error: action.error ? parseApiError(action.error).message : null,
+  };
+};
 
 export function useDeleteAccount(): ProfileDeleteAccount {
   const router = useRouter();

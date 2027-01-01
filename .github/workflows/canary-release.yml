@@ -3,7 +3,7 @@ name: Canary Release
 # Builds rolling :canary images for api and/or web from main.
 # Each service builds only when apps/<service> changed since its last canary tag.
 # Shared/packages-only changes are skipped (release manually via Manual Release).
-# Pushes lightweight git tags for semver canary numbering (no GitHub Release).
+# Each service pushes its own lightweight git tag right after its image is published (no GitHub Release).
 #
 # Triggers:
 #   - Push to main (cancels in-progress runs)
@@ -95,6 +95,7 @@ jobs:
       release_tag: ${{ needs.meta.outputs.docker_tag_api }}
       channel_override: canary
       skip_github_release: true
+      push_git_tag: true
     secrets: inherit
 
   docker-web:
@@ -106,44 +107,12 @@ jobs:
       release_tag: ${{ needs.meta.outputs.docker_tag_web }}
       channel_override: canary
       skip_github_release: true
+      push_git_tag: true
     secrets: inherit
-
-  tag:
-    name: Push canary git tags
-    needs: [meta, docker-api, docker-web]
-    runs-on: ubuntu-latest
-    if: |
-      always() &&
-      needs.meta.result == 'success' &&
-      (needs.docker-api.result == 'success' || needs.docker-api.result == 'skipped') &&
-      (needs.docker-web.result == 'success' || needs.docker-web.result == 'skipped') &&
-      (needs.docker-api.result == 'success' || needs.docker-web.result == 'success')
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Create and push git tags
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          tags=()
-          if [ "${{ needs.docker-api.result }}" = "success" ]; then
-            tags+=("${{ needs.meta.outputs.docker_tag_api }}")
-          fi
-          if [ "${{ needs.docker-web.result }}" = "success" ]; then
-            tags+=("${{ needs.meta.outputs.docker_tag_web }}")
-          fi
-
-          for tag in "${tags[@]}"; do
-            git tag "$tag"
-          done
-          git push origin "${tags[@]}"
 
   summary:
     name: Canary summary
-    needs: [meta, docker-api, docker-web, tag]
+    needs: [meta, docker-api, docker-web]
     runs-on: ubuntu-latest
     if: always() && needs.meta.result == 'success'
     steps:
@@ -160,7 +129,6 @@ jobs:
             echo "| Web version | \`${{ needs.meta.outputs.version_web }}\` |"
             echo "| API job | ${{ needs.docker-api.result }} |"
             echo "| Web job | ${{ needs.docker-web.result }} |"
-            echo "| Git tags | ${{ needs.tag.result }} |"
             echo ""
             echo "Pull channel tags:"
             echo ""
@@ -188,6 +156,5 @@ jobs:
       - name: Fail when a release job failed
         if: |
           (needs.meta.outputs.api_changed == 'true' && needs.docker-api.result != 'success') ||
-          (needs.meta.outputs.web_changed == 'true' && needs.docker-web.result != 'success') ||
-          needs.tag.result == 'failure'
+          (needs.meta.outputs.web_changed == 'true' && needs.docker-web.result != 'success')
         run: exit 1

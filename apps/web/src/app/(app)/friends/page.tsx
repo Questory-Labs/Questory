@@ -1,10 +1,10 @@
-import { FriendsController } from "@/modules/steam/friends/steam.friends.controller";
-import { FriendsView } from "@/modules/steam/friends/steam.friends.view";
+import { FriendsPeopleController } from "@/modules/social/friends/social.friends.controller";
+import { FriendsPeopleView } from "@/modules/social/friends/social.friends.view";
 
 const FriendsPage = () => (
-  <FriendsController>
-    <FriendsView />
-  </FriendsController>
+  <FriendsPeopleController>
+    <FriendsPeopleView />
+  </FriendsPeopleController>
 );
 
 export default FriendsPage;

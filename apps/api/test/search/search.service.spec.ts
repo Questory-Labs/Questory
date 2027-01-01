@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SearchService } from "../../src/search/search.service";
 import type { PrismaService } from "../../src/prisma/prisma.service";
 import type { UsersService } from "../../src/watch/users/users.service";
+import { openPrivacy } from "../support/privacy";
 
 describe("SearchService", () => {
   const libraryEntryFindMany = vi.fn();
@@ -46,7 +47,7 @@ describe("SearchService", () => {
     } as unknown as PrismaService;
 
     const users = { resolveUser } as unknown as UsersService;
-    service = new SearchService(prisma, users);
+    service = new SearchService(prisma, users, openPrivacy());
   });
 
   it("searches all domains by default", async () => {

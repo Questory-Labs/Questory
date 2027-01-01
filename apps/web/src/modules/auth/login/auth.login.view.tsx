@@ -27,6 +27,7 @@ export const LoginView = (props: Record<string, unknown>) => {
     demoPending,
     demoError,
     startDemo,
+    registerHref = "/register",
   } = props as LoginViewProps;
   const locked = lockSecondsLeft > 0;
 
@@ -112,7 +113,7 @@ export const LoginView = (props: Record<string, unknown>) => {
         <p className="q-in mt-5 text-center text-sm text-[var(--muted)] [--i:5]">
           No account?{" "}
           <Link
-            href="/register"
+            href={registerHref}
             className="text-[var(--ink)] underline decoration-[var(--line-strong)] underline-offset-4 hover:decoration-[var(--ink)]"
           >
             Create account

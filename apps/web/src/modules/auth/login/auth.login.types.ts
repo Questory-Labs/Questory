@@ -15,4 +15,5 @@ export type LoginViewProps = {
   demoPending?: boolean;
   demoError?: string | null;
   startDemo?: () => void;
+  registerHref?: string;
 };

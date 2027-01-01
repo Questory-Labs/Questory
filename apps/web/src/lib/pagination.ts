@@ -24,8 +24,11 @@ export const MEDIA_HISTORY_PAGE_SIZE = 15;
 /** Game grid layouts (friends library, multiplayer). */
 export const GAME_GRID_PAGE_SIZE = 15;
 
-/** Friends list grid (`/friends`). */
+/** Steam friends list (`/friends/steam`). */
 export const FRIENDS_PAGE_SIZE = 15;
+
+/** Questory friends (`/friends`). */
+export const QUESTORY_FRIENDS_PAGE_SIZE = 20;
 
 /** Cost ROI best/worst value rankings (`/cost`). */
 export const COST_ROI_PAGE_SIZE = 20;

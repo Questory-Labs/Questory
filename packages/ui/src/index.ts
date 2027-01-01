@@ -92,3 +92,10 @@ export {
   type StateMessageProps,
   type StateMessageVariant,
 } from "./components/StateMessage";
+export {
+  Switch,
+  switchKnobVariants,
+  switchVariants,
+  type SwitchProps,
+  type SwitchSize,
+} from "./components/Switch";

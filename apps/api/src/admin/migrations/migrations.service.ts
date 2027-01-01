@@ -9,11 +9,13 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { LetterboxdService } from "../../watch/imports/letterboxd.service";
 import {
   BANGUMI_DEDUPE_KEYS_MIGRATION_KEY,
+  EMAIL_DISPLAY_NAMES_MIGRATION_KEY,
   getMigrationDefinition,
   MIGRATION_DEFINITIONS,
   WATCH_HOUR_BUCKETS_MIGRATION_KEY,
   WEBHOOK_MUSIC_EVENTS_MIGRATION_KEY,
 } from "./migration-definitions";
+import { DisplayNameRepairService } from "./display-name-repair.service";
 import { SourceDataRepairService } from "./source-data-repair.service";
 
 @Injectable()
@@ -24,6 +26,7 @@ export class MigrationsService {
     private readonly prisma: PrismaService,
     private readonly letterboxd: LetterboxdService,
     private readonly sourceRepair: SourceDataRepairService,
+    private readonly displayNames: DisplayNameRepairService,
   ) {}
 
   async listMigrations() {
@@ -144,6 +147,8 @@ export class MigrationsService {
         return this.sourceRepair.repairWebhookMusic(apply);
       case WATCH_HOUR_BUCKETS_MIGRATION_KEY:
         return this.sourceRepair.rebuildWatchBuckets(apply);
+      case EMAIL_DISPLAY_NAMES_MIGRATION_KEY:
+        return this.displayNames.replaceEmailNames(apply);
       default:
         return null;
     }

@@ -10,6 +10,9 @@ export const NOTIFICATION_TYPES = [
   "sync-failed",
   "goal-completed",
   "friend-new-game",
+  "friend-request",
+  "friend-accepted",
+  "friend-recommendation",
 ] as const;
 export const NotificationTypeSchema = z.enum(NOTIFICATION_TYPES);
 export type NotificationType = z.infer<typeof NotificationTypeSchema>;
@@ -20,6 +23,9 @@ export const NOTIFICATION_TYPE_LABELS: Record<NotificationType, string> = {
   "sync-failed": "Sync failures",
   "goal-completed": "Goal completed",
   "friend-new-game": "Friend bought a game",
+  "friend-request": "Friend requests",
+  "friend-accepted": "Accepted friend requests",
+  "friend-recommendation": "Recommendations from friends",
 };
 
 export const NotificationChannelTypesSchema = z

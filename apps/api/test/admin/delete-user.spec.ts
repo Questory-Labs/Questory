@@ -40,10 +40,12 @@ describe("AdminService.deleteUser", () => {
     configDelete.mockReset().mockResolvedValue({ count: 1 });
   });
 
-  it("removes the user's recap setting", async () => {
+  it("removes the user's recap settings", async () => {
     const service = build();
     await service.deleteUser("u1");
-    expect(configDelete).toHaveBeenCalledWith({ where: { key: "recap.monthly.user:u1" } });
+    expect(configDelete).toHaveBeenCalledWith({
+      where: { key: { in: ["recap.monthly.user:u1", "recap.festivals.user:u1"] } },
+    });
   });
 
   it("erases the user's QEngine data", async () => {

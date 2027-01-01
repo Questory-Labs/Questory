@@ -8,6 +8,7 @@ import {
 } from "@questorylabs/ui";
 import { getMusicUrl } from "@/lib/music";
 import { getWatchUrl } from "@/lib/watch";
+import { PrivacySettingsSection } from "@/modules/social/privacy/social.privacy.view";
 import { SettingsHeader } from "../settings-shared/SettingsHeader";
 import { ProfileAccountCard } from "./components/ProfileAccountCard";
 import {
@@ -53,6 +54,9 @@ export const ProfileSettingsView = (props: Record<string, unknown>) => {
     publicApiKeys,
     recap,
     channels,
+    privacy,
+    showGoals = false,
+    displayName,
     changePassword,
     deleteAccount,
   } = props as ProfileSettingsViewProps;
@@ -93,7 +97,11 @@ export const ProfileSettingsView = (props: Record<string, unknown>) => {
         }
       />
 
-      <ProfileAccountCard user={user} changePassword={changePassword} />
+      <ProfileAccountCard
+        user={user}
+        changePassword={changePassword}
+        displayName={displayName}
+      />
 
       <ProfileSection
         id="profile-region"
@@ -176,6 +184,10 @@ export const ProfileSettingsView = (props: Record<string, unknown>) => {
           </p>
         ) : null}
       </ProfileSection>
+
+      {privacy ? (
+        <PrivacySettingsSection state={privacy} showGoals={showGoals} index={3} />
+      ) : null}
 
       <ProfileApiKeysSection rows={keyRows} apiKeys={apiKeys} />
 

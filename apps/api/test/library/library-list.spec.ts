@@ -174,9 +174,10 @@ describe("LibraryService.setStatus", () => {
     const { service, prisma, notifications } = makeService([]);
     prisma.libraryEntry.findFirst.mockResolvedValue({ id: "e1", userStatus: "backlog" });
     prisma.libraryEntry.update.mockResolvedValue(entry("e1", { userStatus: "finished" }));
+    const base = { domain: "games", kind: "backlog_clear", acceptedAt: new Date("2026-10-01T00:00:00Z") };
     prisma.goal.findMany.mockResolvedValue([
-      { id: "g1", name: "Clear two", domain: "games", progressValue: 1, targetValue: 2 },
-      { id: "g2", name: "Clear five", domain: "games", progressValue: 0, targetValue: 5 },
+      { ...base, id: "g1", name: "Clear two", progressValue: 1, targetValue: 2 },
+      { ...base, id: "g2", name: "Clear five", progressValue: 0, targetValue: 5 },
     ]);
     await service.setStatus("u1", "g-e1", "finished");
     expect(prisma.goal.findMany).toHaveBeenCalledWith(
@@ -190,7 +191,14 @@ describe("LibraryService.setStatus", () => {
     expect(notifications.create).toHaveBeenCalledTimes(1);
     expect(notifications.create).toHaveBeenCalledWith(
       "u1",
-      expect.objectContaining({ type: "goal-completed", meta: { goalId: "g1", domain: "games" } }),
+      expect.objectContaining({
+        type: "goal-completed",
+        meta: { goalId: "g1", domain: "games" },
+        mail: {
+          id: "goal-completed",
+          data: expect.objectContaining({ backlog: true, progress: 2, target: 2, person: "u1" }),
+        },
+      }),
     );
   });
 

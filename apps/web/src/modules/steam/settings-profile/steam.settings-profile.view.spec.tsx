@@ -5,6 +5,7 @@ import type {
   UseResourceResult,
 } from "@questorylabs/qhttp/react";
 import type { MeResponse, ProfileExportStatus, ProfileImportJob, User } from "@questorylabs/shared";
+import type { RecapSettings } from "@questorylabs/shared";
 import { ProfileSettingsView } from "./steam.settings-profile.view";
 import type {
   ApiKeyIdentity,
@@ -14,7 +15,6 @@ import type {
   ProfileDeleteAccount,
   ProfileRecap,
   ProfileSettingsViewProps,
-  RecapSettings,
 } from "./steam.settings-profile.types";
 
 const reload = async () => undefined;
@@ -109,11 +109,20 @@ const apiKeys = (patch: Partial<ProfileApiKeys> = {}): ProfileApiKeys => ({
   ...patch,
 });
 
+const recapSettings = (patch: Partial<RecapSettings> = {}): RecapSettings => ({
+  monthly: false,
+  global: false,
+  festivals: ["newyear", "diwali"],
+  festivalsFromCountry: true,
+  country: "IN",
+  ...patch,
+});
+
 const recap = (patch: Partial<ProfileRecap> = {}): ProfileRecap => ({
   settings: resource<RecapSettings>({
     empty: false,
     failed: false,
-    value: { monthly: false, global: false },
+    value: recapSettings(),
   }),
   save: { ...idleSave, submit: vi.fn() } as unknown as ProfileRecap["save"],
   error: null,
@@ -190,6 +199,31 @@ const renderView = (patch: Partial<ProfileSettingsViewProps>) =>
       } as ProfileSettingsViewProps)}
     />,
   );
+
+describe("display name", () => {
+  afterEach(cleanup);
+  const displayName = (open: boolean) => ({
+    open,
+    setOpen: vi.fn(),
+    submit: vi.fn(),
+    busy: false,
+    error: null,
+  });
+
+  it("can be changed, with or without Steam, but not in the demo", () => {
+    const state = displayName(true);
+    renderView({ user, displayName: state });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ada" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save name" }));
+    expect(state.submit).toHaveBeenCalledWith("Ada");
+    cleanup();
+    renderView({ user: { ...user, steamId: null }, displayName: displayName(false) });
+    expect(screen.getByRole("button", { name: "Change name" })).toBeTruthy();
+    cleanup();
+    renderView({ user: { ...user, isDemo: true }, displayName: displayName(false) });
+    expect(screen.queryByRole("button", { name: "Change name" })).toBeNull();
+  });
+});
 
 describe("ProfileSettingsView", () => {
   afterEach(cleanup);
@@ -287,19 +321,43 @@ describe("ProfileSettingsView", () => {
     const { unmount } = renderView({ recap: r });
     expect(screen.getByText("Notifications")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("switch", { name: "Monthly recap" }));
-    expect(r.save.submit).toHaveBeenCalledWith(true);
+    expect(r.save.submit).toHaveBeenCalledWith({ monthly: true });
     unmount();
     renderView({
       recap: recap({
         settings: resource<RecapSettings>({
           empty: false,
           failed: false,
-          value: { monthly: true, global: true },
+          value: recapSettings({ monthly: true, global: true }),
         }),
       }),
     });
     expect(screen.getByRole("switch", { name: "Monthly recap" })).toBeDisabled();
     expect(screen.getByText("Enabled for everyone by your admin.")).toBeInTheDocument();
+  });
+
+  it("picks festivals, starting from the country", () => {
+    const load = (patch: Partial<RecapSettings>) =>
+      recap({
+        settings: resource<RecapSettings>({
+          empty: false,
+          failed: false,
+          value: recapSettings({ monthly: true, ...patch }),
+        }),
+      });
+    const first = load({});
+    const { unmount } = renderView({ recap: first });
+    expect(screen.getByText(/Picked for India/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Use my country/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Diwali" }));
+    expect(first.save.submit).toHaveBeenCalledWith({ festivals: ["newyear"] });
+    fireEvent.click(screen.getByRole("button", { name: "Easter" }));
+    expect(first.save.submit).toHaveBeenCalledWith({ festivals: ["newyear", "easter", "diwali"] });
+    unmount();
+    const custom = load({ festivalsFromCountry: false });
+    renderView({ recap: custom });
+    fireEvent.click(screen.getByRole("button", { name: "Use my country's list" }));
+    expect(custom.save.submit).toHaveBeenCalledWith({ festivals: null });
   });
 
   it("requires typing DELETE before deleting the account", () => {

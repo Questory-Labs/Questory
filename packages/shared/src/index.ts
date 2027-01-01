@@ -5,6 +5,9 @@ export * from "./media-trending";
 export * from "./weekly-digest";
 export * from "./goals";
 export * from "./notifications";
+export * from "./festivals";
+export * from "./privacy";
+export * from "./social";
 export * from "./public-api";
 export * from "./backlog";
 
@@ -86,6 +89,20 @@ export const ChangePasswordSchema = z.object({
   newPassword: AuthCredentialsSchema.shape.password,
 });
 export type ChangePasswordInput = z.infer<typeof ChangePasswordSchema>;
+
+export const DISPLAY_NAME_MAX = 64;
+
+export const UserUpdateSchema = z.object({
+  personaName: z
+    .string()
+    .trim()
+    .min(1, "Enter a name")
+    .max(DISPLAY_NAME_MAX)
+    .regex(/^[^\p{Cc}\u202a-\u202e\u2066-\u2069]+$/u, "That name has characters we can't show")
+    .optional(),
+  countryCode: z.string().nullable().optional(),
+});
+export type UserUpdate = z.infer<typeof UserUpdateSchema>;
 
 export const DELETE_ACCOUNT_CONFIRMATION = "DELETE";
 

@@ -1,6 +1,7 @@
 import nodemailer, { type Transporter } from "nodemailer";
 import type { EmailChannelConfig } from "@questorylabs/shared";
-import { renderMail } from "@questorylabs/shared/mail";
+import { renderMail, renderNotificationMail } from "@questorylabs/shared/mail";
+import { mailAttachments } from "./mail-images";
 import {
   NOTIFICATION_DELIVERY_TIMEOUT_MS,
   absoluteHref,
@@ -29,23 +30,26 @@ function getTransporter(): Transporter {
 function renderMessage(message: DeliveryMessage) {
   const url = absoluteHref(message.href);
   if (message.type === "verify" && url) return renderMail("verify-email", { url });
+  const settingsUrl = `${publicWebUrl()}/settings/profile`;
+  if (message.mail) return renderNotificationMail(message.mail, { url, settingsUrl });
   return renderMail("notification", {
     type: message.type,
     title: message.title,
     body: message.body,
     url,
-    settingsUrl: `${publicWebUrl()}/settings/profile`,
+    settingsUrl,
   });
 }
 
-export function emailMessage(config: EmailChannelConfig, message: DeliveryMessage) {
-  const { subject, text, html } = renderMessage(message);
+export async function emailMessage(config: EmailChannelConfig, message: DeliveryMessage) {
+  const { subject, text, html, images } = renderMessage(message);
   return {
     from: (process.env.SMTP_FROM || "").trim() || "Questory <no-reply@localhost>",
     to: config.address,
     subject,
     text,
     html,
+    attachments: await mailAttachments(images),
   };
 }
 
@@ -53,5 +57,5 @@ export async function sendEmail(
   config: EmailChannelConfig,
   message: DeliveryMessage,
 ): Promise<void> {
-  await getTransporter().sendMail(emailMessage(config, message));
+  await getTransporter().sendMail(await emailMessage(config, message));
 }

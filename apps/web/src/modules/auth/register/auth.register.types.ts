@@ -10,4 +10,5 @@ export type RegisterViewProps = {
   refreshChallenge: () => Promise<AuthChallenge | null>;
   onSubmit: (e: FormEvent<HTMLFormElement>) => void | Promise<void>;
   closed: boolean;
+  loginHref?: string;
 };

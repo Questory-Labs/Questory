@@ -6,7 +6,7 @@ import {
 } from "@nestjs/common";
 import type { PrismaService } from "../prisma/prisma.service";
 import type { EnterpriseProxyService } from "../enterprise/enterprise-proxy.service";
-import { RECAP_USER_PREFIX } from "../recap/monthly-recap.service";
+import { recapUserKeys } from "../recap/recap-settings";
 
 export async function deleteUserAccount(
   deps: {
@@ -29,7 +29,7 @@ export async function deleteUserAccount(
   }
   await eraseEnterpriseData(deps, id);
   await prisma.user.delete({ where: { id } });
-  await prisma.appConfig.deleteMany({ where: { key: `${RECAP_USER_PREFIX}${id}` } });
+  await prisma.appConfig.deleteMany({ where: { key: { in: recapUserKeys(id) } } });
   return { ok: true };
 }
 

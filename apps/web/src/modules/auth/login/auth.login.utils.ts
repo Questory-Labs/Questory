@@ -1,19 +1,5 @@
-import { sanitizeAppHref } from "@questorylabs/shared";
 import type { ParsedApiError } from "@/lib/auth-api";
 import { LOGIN_LOCKOUT_TIERS } from "./auth.login.constants";
-
-export const safeNextPath = (raw: string | null): string => {
-  if (!raw) return "/dashboard";
-  const decoded = (() => {
-    try {
-      return decodeURIComponent(raw);
-    } catch {
-      return raw;
-    }
-  })();
-  const cleaned = sanitizeAppHref(decoded);
-  return cleaned || "/dashboard";
-};
 
 export const formatPause = (sec: number): string => {
   const s = Math.max(0, Math.ceil(sec));

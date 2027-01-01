@@ -425,6 +425,15 @@ export class AdminService {
       await tx.watchHourBucket.deleteMany({ where: { userId: id } });
       await tx.importJob.deleteMany({ where: { userId: id } });
       await tx.titleListState.deleteMany({ where: { userId: id } });
+      await tx.friendCode.deleteMany({ where: { userId: id } });
+      await tx.userFriendship.deleteMany({
+        where: { OR: [{ requesterId: id }, { addresseeId: id }] },
+      });
+      await tx.friendRecommendation.deleteMany({
+        where: { OR: [{ fromUserId: id }, { toUserId: id }] },
+      });
+      await tx.catchUpState.deleteMany({ where: { userId: id } });
+      await tx.catchUpHidden.deleteMany({ where: { userId: id } });
 
       if (steamId) {
         await tx.friendLibraryCache.deleteMany({

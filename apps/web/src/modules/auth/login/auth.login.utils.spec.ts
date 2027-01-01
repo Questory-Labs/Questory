@@ -6,16 +6,9 @@ import {
   lockedCopy,
   lockoutTiersCopy,
   loginFailure,
-  safeNextPath,
 } from "./auth.login.utils";
 
 describe("auth.login.utils", () => {
-  it("keeps safe next paths and falls back to the dashboard", () => {
-    expect(safeNextPath(null)).toBe("/dashboard");
-    expect(safeNextPath("/library")).toBe("/library");
-    expect(safeNextPath("https://evil.example")).toBe("/dashboard");
-  });
-
   it("formats pauses and countdowns", () => {
     expect(formatPause(1)).toBe("1 second");
     expect(formatPause(45)).toBe("45 seconds");

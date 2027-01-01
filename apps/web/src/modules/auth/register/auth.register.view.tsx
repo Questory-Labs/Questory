@@ -24,6 +24,7 @@ export const RegisterView = (props: Record<string, unknown>) => {
     refreshChallenge,
     onSubmit,
     closed,
+    loginHref = "/login",
   } = props as RegisterViewProps;
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -145,7 +146,7 @@ export const RegisterView = (props: Record<string, unknown>) => {
         <p className="q-in mt-5 text-center text-sm text-[var(--muted)] [--i:5]">
           Have an account?{" "}
           <Link
-            href="/login"
+            href={loginHref}
             className="text-[var(--ink)] underline decoration-[var(--line-strong)] underline-offset-4 hover:decoration-[var(--ink)]"
           >
             Sign in

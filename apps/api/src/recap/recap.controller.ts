@@ -12,6 +12,7 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import type { Request } from "express";
+import { RecapSettingsUpdateSchema } from "@questorylabs/shared";
 import { SteamAuthGuard } from "../auth/auth.guard";
 import { AdminGuard } from "../auth/admin.guard";
 import { CronRunnerService } from "../cron/cron-runner.service";
@@ -43,7 +44,9 @@ export class RecapController {
   @Put("settings")
   @UseGuards(SteamAuthGuard)
   putSettings(@Req() req: Request, @Body() body: unknown) {
-    return this.recap.setUserSetting((req as any).userId, readEnabled(body, "monthly"));
+    const parsed = RecapSettingsUpdateSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    return this.recap.setUserSetting((req as any).userId, parsed.data);
   }
 
   @Put("admin/global")

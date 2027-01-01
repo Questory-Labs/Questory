@@ -10,6 +10,7 @@ import {
 } from "../../src/rewind/rewind-share.service";
 import type { PrismaService } from "../../src/prisma/prisma.service";
 import type { MonthlyRecapService } from "../../src/recap/monthly-recap.service";
+import { openPrivacy } from "../support/privacy";
 
 const OWNER = { personaName: "Ada <script>", avatarUrl: null };
 
@@ -72,7 +73,7 @@ function makeDeps() {
   });
   const recap = { statsForDomain } as unknown as MonthlyRecapService;
   return {
-    service: new RewindShareService(prisma, recap, new CacheService()),
+    service: new RewindShareService(prisma, recap, new CacheService(), openPrivacy()),
     rows,
     create,
     statsForDomain,

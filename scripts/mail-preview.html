@@ -22,6 +22,13 @@
   #inbox > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #subject { font-weight: 600; }
   #preheader { color: var(--muted); }
+  footer { padding: 12px 18px; border-top: 1px solid var(--line); }
+  #send { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #send input { font: inherit; color: inherit; background: #09090a; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; width: 220px; }
+  #send input:focus-visible { outline: 2px solid var(--accent); }
+  #send button { background: #ffffff17; }
+  #send button:disabled { opacity: 0.5; cursor: default; }
+  #status { color: var(--muted); overflow-wrap: anywhere; }
   #stage { flex: 1; min-height: 0; overflow: auto; display: flex; justify-content: center; }
   iframe { border: 0; width: 100%; height: 100%; }
   iframe.mobile { width: 375px; border-inline: 1px solid var(--line); }
@@ -40,17 +47,25 @@
     </div>
   </header>
   <div id="stage"><iframe id="frame" title="Mail" sandbox=""></iframe><pre id="code" hidden></pre></div>
+  <footer>
+    <form id="send">
+      <input id="to" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com" aria-label="Send test to">
+      <button id="submit">Send test</button>
+      <span id="status" role="status"></span>
+    </form>
+  </footer>
 </main>
 <script>
   const $ = (id) => document.getElementById(id);
   let view = "desktop";
   let mail = null;
+  let shown = null;
   let request = 0;
 
   const selection = () => new URLSearchParams(location.hash.slice(1));
 
-  async function get(path) {
-    const res = await fetch(path);
+  async function get(path, init) {
+    const res = await fetch(path, init);
     const body = await res.json();
     if (!res.ok) throw new Error(body.error);
     return body;
@@ -109,6 +124,7 @@
         }),
       );
       mail = rendered;
+      shown = { id, sample };
       show();
     } catch (err) {
       if (current === request) fail(err);
@@ -120,6 +136,32 @@
     view = e.target.dataset.view;
     show();
   };
+  $("to").value = localStorage.getItem("mail-preview-to") ?? "";
+  $("send").onsubmit = async (e) => {
+    e.preventDefault();
+    if (!shown) return;
+    const to = $("to").value.trim();
+    localStorage.setItem("mail-preview-to", to);
+    $("submit").disabled = true;
+    $("status").textContent = "Sending…";
+    try {
+      await get("/api/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...shown, to }),
+      });
+      $("status").textContent = `Sent "${shown.sample}" to ${to}`;
+    } catch (err) {
+      $("status").textContent = err.message;
+    } finally {
+      $("submit").disabled = false;
+    }
+  };
+  get("/api/config").then(({ sendProblem }) => {
+    if (!sendProblem) return;
+    $("submit").disabled = true;
+    $("status").textContent = sendProblem;
+  }, fail);
   addEventListener("hashchange", load);
   const events = new EventSource("/events");
   events.onmessage = load;

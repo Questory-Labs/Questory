@@ -50,7 +50,7 @@ export function NotificationBell({ align = "right" }: { align?: "left" | "right"
           <ul className="max-h-72 overflow-y-auto">
             {items.length === 0 && (
               <li className="px-3 py-4 text-sm text-[var(--muted)]">
-                No deal alerts yet. Set wishlist targets to get notified.
+                Nothing yet. Friend requests and wishlist deals show up here.
               </li>
             )}
             {items.map((n) => (

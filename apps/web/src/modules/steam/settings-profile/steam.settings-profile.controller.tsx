@@ -12,13 +12,16 @@ import { api, apiBlob } from "@/lib/api";
 import { parseApiError } from "@/lib/auth-api";
 import { sourceEnabled } from "@/lib/app-status";
 import { PROFILE_DATA_POLL_MS } from "@/lib/polling";
+import { useEnterpriseEnabled } from "@/hooks/useEnterpriseEnabled";
 import { useFeatureSources } from "@/hooks/useFeatureSources";
 import { useMusicEnabled } from "@/hooks/useMusicEnabled";
 import { useUser } from "@/hooks/useUser";
 import { useWatchEnabled } from "@/hooks/useWatchEnabled";
+import { usePrivacySettings } from "@/modules/social/privacy/social.privacy.hooks";
 import {
   useChangePassword,
   useDeleteAccount,
+  useDisplayName,
   useProfileApiKeys,
   useProfilePublicApiKeys,
   useRecapSettings,
@@ -41,8 +44,11 @@ export const ProfileSettingsController = ({ children }: PropsWithChildren) => {
   const publicApiKeys = useProfilePublicApiKeys();
   const recap = useRecapSettings();
   const channels = useNotificationChannels();
+  const privacy = usePrivacySettings();
+  const { enabled: showGoals } = useEnterpriseEnabled();
   const changePassword = useChangePassword();
   const deleteAccount = useDeleteAccount();
+  const displayName = useDisplayName();
   const prevImportStatus = useRef<string | undefined>(undefined);
   const awaitingImportCompletion = useRef(false);
 
@@ -105,6 +111,7 @@ export const ProfileSettingsController = ({ children }: PropsWithChildren) => {
       store.touch(["me"]);
       store.touch(["cost-summary"]);
       store.touch(["cost-roi"]);
+      store.touch(["recap-settings"]);
       store.touch(["dashboard"]);
       store.touch(["wishlist"]);
       store.touch(["family-insights"]);
@@ -194,6 +201,9 @@ export const ProfileSettingsController = ({ children }: PropsWithChildren) => {
     publicApiKeys,
     recap,
     channels,
+    privacy,
+    showGoals,
+    displayName,
     changePassword,
     deleteAccount,
   });

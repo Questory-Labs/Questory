@@ -22,7 +22,8 @@ import {
   useEffect,
   useState,
 } from "react";
-import { loginFailure, safeNextPath } from "./auth.login.utils";
+import { safeNextPath, withNextPath } from "../auth.utils";
+import { loginFailure } from "./auth.login.utils";
 
 export const LoginController = ({ children }: PropsWithChildren) => {
   const router = useRouter();
@@ -148,6 +149,7 @@ export const LoginController = ({ children }: PropsWithChildren) => {
     lockSecondsLeft: lockUntil == null ? 0 : lockSecondsLeft,
     refreshChallenge,
     onSubmit,
+    registerHref: withNextPath("/register", nextPath),
     ...demo,
   });
 };

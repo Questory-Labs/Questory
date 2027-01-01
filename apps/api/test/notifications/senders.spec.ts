@@ -51,30 +51,50 @@ describe("notification senders", () => {
     expect(req.body).toBe(message.body);
   });
 
-  it("email escapes html and uses SMTP_FROM", () => {
+  it("email escapes html and uses SMTP_FROM", async () => {
     process.env.PUBLIC_WEB_URL = "https://app.example.com";
     process.env.SMTP_FROM = "Questory <no-reply@example.com>";
-    const mail = emailMessage(
+    const mail = await emailMessage(
       { address: "me@example.com" },
       { ...message, body: "<b>bold</b> & co" },
     );
     expect(mail.from).toBe("Questory <no-reply@example.com>");
     expect(mail.to).toBe("me@example.com");
-    expect(mail.subject).toBe("Questory: Target price hit");
+    expect(mail.subject).toBe("Target price hit");
     expect(mail.html).toContain("&lt;b&gt;bold&lt;/b&gt; &amp; co");
     expect(mail.text).toContain("https://app.example.com/wishlist");
     expect(mail.html).toContain('href="https://app.example.com/settings/profile"');
   });
 
-  it("verification messages use the confirm-email template", () => {
+  it("verification messages use the confirm-email template", async () => {
     process.env.PUBLIC_WEB_URL = "https://app.example.com";
-    const mail = emailMessage(
+    const mail = await emailMessage(
       { address: "me@example.com" },
       { type: "verify", title: "ignored", body: null, href: "/notifications/verify/tok" },
     );
-    expect(mail.subject).toBe("Questory: Confirm your email for notifications");
+    expect(mail.subject).toBe("Confirm this email address");
     expect(mail.html).toContain('href="https://app.example.com/notifications/verify/tok"');
     expect(mail.text).toContain("Confirm email: https://app.example.com/notifications/verify/tok");
-    expect(mail.text).toContain("expires in 24 hours");
+    expect(mail.text).toContain("24 hours");
+  });
+
+  it("attaches art as inline PNGs and renders structured mail", async () => {
+    const mail = await emailMessage(
+      { address: "me@example.com" },
+      {
+        ...message,
+        type: "friend-request",
+        href: "/friends",
+        mail: { id: "friend-request", data: { friendId: "u2", friendName: "Noor" } },
+      },
+    );
+    expect(mail.subject).toBe("Noor wants to be friends");
+    expect(mail.attachments).toHaveLength(2);
+    for (const { cid, content } of mail.attachments) {
+      expect(mail.html).toContain(`src="cid:${cid}"`);
+      expect(content.subarray(1, 4).toString()).toBe("PNG");
+    }
+    const art = mail.attachments.find(({ cid }) => cid === "art@questory")!;
+    expect([art.content.readUInt32BE(16), art.content.readUInt32BE(20)]).toEqual([1200, 600]);
   });
 });
